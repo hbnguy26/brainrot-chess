@@ -1,5 +1,7 @@
 # Brainrot Chess ♞
 
+**Play:** https://brainrot-chess.vercel.app
+
 Chess, but you decide how every piece moves. Pawns that jump like knights. A king that slides like a queen. Pick a cursed ruleset, send the link to a friend, and suffer.
 
 ## Features
@@ -63,6 +65,24 @@ npm run dev
 | `npm run db:generate` | Generate a new migration after editing `packages/db/src/schema.ts` |
 | `npm run db:studio` | Browse the database |
 | `npm run job:daily` | Keep a week of challenges ready + refresh stats (run nightly) |
+
+## Deployment
+
+```
+Browser → Vercel (static web, rewrites /api/*) → Neon Function "api" (Hono, us-east-2) → Neon Postgres
+                                                  ↑ Function Trigger "daily-job" (cron, 05:15 UTC)
+```
+
+- **Web:** Vercel serves `apps/web/dist` and forwards `/api/*` to the Neon Function (`vercel.json`), so the browser talks to one origin and no CORS is needed.
+- **API:** `apps/server/src/function.ts` runs on Neon Functions, next to the database. Neon injects `DATABASE_URL`.
+- **Nightly job:** a Neon Function Trigger POSTs to `/cron`, which tops up challenges and refreshes stats. Only real Neon deliveries are accepted. The API also creates missing challenges on demand.
+- Both are declared as code: `neon.ts` (function + trigger) and `vercel.json` (build + rewrite).
+
+```bash
+neon deploy --env .env.local      # API + trigger
+npx vercel deploy --prod          # web
+```
+Run `npm run db:migrate` before deploying code that needs a schema change.
 
 ## Rules notes
 - A piece keeps its **identity** (king, pawn, …) but moves with the **movement** the ruleset gives that identity. Checkmate is about the piece that *is* the king; promotion applies to pieces that *are* pawns.

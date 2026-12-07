@@ -15,6 +15,7 @@
     "@brainrot/engine": "*",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "^0.9.1",
+    "@neon/functions": "^0.11.0",
     "hono": "^4.13.23"
   }
 }

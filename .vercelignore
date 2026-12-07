@@ -1,0 +1,9 @@
+# Never upload secrets or local state
+.env
+.env.*
+!.env.example
+.neon
+.data
+node_modules
+**/node_modules
+**/dist

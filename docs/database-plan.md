@@ -13,7 +13,7 @@ The schema is built so that online multiplayer and replays can reuse it later (`
 
 **Chosen:** Neon Free plan.
 
-**Region:** a US region (e.g. AWS US East), because the players are in the US. The API server should run in the same region so each move is one short hop to the database.
+**Region:** AWS us-east-2, because the players are in the US. The API runs as a Neon Function in the same region, so each move is one short hop to the database.
 
 **Why Neon:**
 - Free with no time limit, no credit card.
@@ -144,7 +144,7 @@ Created when the player **starts** today's challenge, not when they finish. That
 
 ## 6. Operations
 
-- **Pre-generate 7 days of challenges.** If the nightly job fails, the game still has rulesets to serve. The job tops the list back up to 7 days ahead.
+- **Pre-generate 7 days of challenges.** If the nightly job fails, the game still has rulesets to serve. The job tops the list back up to 7 days ahead. In production it runs as a Neon Function Trigger (`daily-job` in `neon.ts`, 05:15 UTC).
 - **Ruleset selection** skips rulesets marked `is_broken` (once the tablebase exists).
 - **Secrets:** the connection string lives only in env vars or a secret manager, never in git. Always connect with SSL (`sslmode=require`).
 - **Migrations:** Drizzle, written in TypeScript. Test each migration on a Neon branch before applying it to the main branch.

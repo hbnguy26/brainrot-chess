@@ -1,6 +1,6 @@
 # Database plan: Daily Challenge
 
-Status: **Implemented** (migration `packages/db/drizzle/0000_init.sql`). The decisions in section 7 were filled in with the recommended defaults; review them.
+Status: **Implemented** (migrations in `packages/db/drizzle/`: `0000_init`, `0001` adds `daily_attempts`). The decisions in section 7 were filled in with the recommended defaults; review them.
 Last updated: 2026-12-06
 
 ## 1. Scope
@@ -49,6 +49,8 @@ Free-tier terms change often. Check the provider's pricing page again before rel
 
 The bot stays seeded, so any stored game can be re-derived and checked: given the log, the bot's moves are reproducible.
 
+**Reset the game** is allowed, but only the first game of the day is ranked: resetting it counts as a loss, and later games are practice (see `daily_attempts`, decision 6). Practice games are still refereed move by move.
+
 **Known limits**
 - The player id is anonymous and acts like a password. Anyone who has it can play as that player, and clearing browser storage gives a new identity (decision 4).
 - The bot is deterministic, so a player could explore lines in the offline mode with the same rules. Acceptable for a friendly leaderboard.
@@ -56,7 +58,8 @@ The bot stays seeded, so any stored game can be re-derived and checked: given th
 ## 4. Schema
 
 ```
-players ──┬──< daily_entries >── daily_challenges ──> rulesets
+players ──┬──< daily_entries  >── daily_challenges ──> rulesets
+          ├──< daily_attempts >──┘
           │         │
           └──< games ┘──< moves
 ```
@@ -122,6 +125,19 @@ Created when the player **starts** today's challenge, not when they finish. That
 | score | int | Formula: see section 7 |
 | created_at | timestamptz | |
 
+### `daily_attempts`: every game started on a day, for "Reset the game"
+One row per game a player starts on a day's challenge. Attempt 1 is the ranked game (the same game as `daily_entries.game_id`). "Reset the game" adds attempt 2, 3, … which are **practice only**. The latest attempt is the game a refresh resumes.
+
+| Column | Type | Notes |
+|---|---|---|
+| day | date → daily_challenges | PK part 1 |
+| player_id | uuid → players | PK part 2 |
+| attempt | smallint | PK part 3. 1 = ranked. Check: between 1 and 20 (`MAX_DAILY_ATTEMPTS`) |
+| game_id | uuid → games, unique | |
+| created_at | timestamptz | |
+
+Resetting attempt 1 before it ends finishes that game as a loss (`end_reason = 'reset'`) and fills its `daily_entries` row with the loss score. So a reset never escapes a losing ranked game, and the leaderboard, streaks and stats only ever read `daily_entries`. The primary key makes a double-clicked reset create exactly one new game. Migration `0001` backfills attempt 1 for every existing entry.
+
 ### `daily_stats`: read model, written by a job
 | Column | Type | Notes |
 |---|---|---|
@@ -176,6 +192,7 @@ These were filled in with the recommended defaults while implementing. **Review 
 | 3 | Anti-cheat | **A: server-side referee per move** (changed from the original B recommendation) | See section 3: B allowed unlimited retries by refreshing |
 | 4 | Anonymous ids | Accepted for now | Login adds friction that hurts sharing. Revisit if cheating or lost streaks become real problems |
 | 5 | Separate `moves` table? | Yes | Needed for per-move writes (decision 3) and shared with multiplayer |
+| 6 | "Reset the game" button? | Yes, but **only the first game counts**. Resetting it before it ends records a loss; later games are practice. Max 20 games per player per day | Players want to replay a fun ruleset. If resets were ranked, anyone could reset until they win and the leaderboard would mean nothing. The cap bounds storage per player |
 
 ## 8. Out of scope
 

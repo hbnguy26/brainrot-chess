@@ -1,4 +1,4 @@
-import type { DailyChallengeDTO, FinishedDTO, LeaderboardDTO, MyDailyDTO } from '@brainrot/contracts';
+import type { DailyChallengeDTO, DailyGameDTO, FinishedDTO, LeaderboardDTO, MyDailyDTO } from '@brainrot/contracts';
 import { type GameState, decodeRules, findMove, getStatus, legalMoves, makeMove, replay } from '@brainrot/engine';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api, getPlayerId } from './api';
@@ -20,7 +20,7 @@ export function DailyCard({ onPlay }: { onPlay: () => void }) {
   if (!me) return null;
 
   const rules = decodeRules(me.challenge.rules)!;
-  const label = me.finished ? "See today's results" : me.played ? 'Continue today’s game' : "Play today's challenge";
+  const label = me.attempts > 1 ? 'Keep practicing' : me.finished ? "See today's results" : me.played ? 'Continue today’s game' : "Play today's challenge";
   return (
     <section className="daily-card">
       <div>
@@ -44,21 +44,48 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
   const [gameId, setGameId] = useState<string | null>(null);
   const [state, setState] = useState<GameState | null>(null);
   const [finished, setFinished] = useState<FinishedDTO | null>(null);
+  const [attempt, setAttempt] = useState(1);
+  const [plies, setPlies] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const fx = useMemeFx();
+  const ranked = attempt === 1;
+
+  function show(g: DailyGameDTO) {
+    setChallenge(g.challenge);
+    setGameId(g.gameId);
+    setState(replay(decodeRules(g.challenge.rules)!, g.moves));
+    setFinished(g.finished);
+    setAttempt(g.attempt);
+    setPlies(g.moves.length);
+    setSelected(null);
+  }
 
   async function load() {
     setError(null);
     try {
-      const g = await api.start(playerId);
-      setChallenge(g.challenge);
-      setGameId(g.gameId);
-      setState(replay(decodeRules(g.challenge.rules)!, g.moves));
-      setFinished(g.finished);
+      show(await api.start(playerId));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not reach the server.');
+    }
+  }
+
+  async function doReset() {
+    if (!gameId) return;
+    setConfirmReset(false);
+    setNotice(null);
+    setBusy(true);
+    try {
+      show(await api.reset({ playerId, gameId }));
+      fx.say('fresh board, same cursed rules 🔄');
+    } catch (e) {
+      setNotice(e instanceof ApiError ? e.message : 'Could not reach the server.');
+      await load();
+    } finally {
+      setBusy(false);
     }
   }
   useEffect(() => {
@@ -98,6 +125,7 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
         setState(next);
         fx.react(bot, getStatus(next));
       }
+      setPlies(res.plyCount);
       if (res.finished) setFinished(res.finished);
     } catch (e) {
       fx.say('server said no 🤨');
@@ -121,7 +149,7 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
 
   const rules = decodeRules(challenge.rules)!;
   const statusText = finished
-    ? 'Game over'
+    ? finished.endReason === 'reset' ? 'Given up' : 'Game over'
     : busy
       ? 'Bot is thinking… 🤔'
       : `Your move${status.kind === 'playing' && status.inCheck ? ' · CHECK' : ''}`;
@@ -134,30 +162,57 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
       </div>
       <aside className="side">
         <h2 className="logo small">DAILY #{challenge.number}</h2>
+        {!ranked && <div className="practice-tag">🧪 Practice game {attempt - 1} · doesn't count</div>}
         <div className={`status ${finished ? 'over' : ''}`}>{statusText}</div>
         <div className="daily-rules big">{cursedSummary(rules)}</div>
-        {finished ? (
-          <DailyResult challenge={challenge} finished={finished} />
-        ) : (
+        {!ranked && finished && <div className="result-line">Practice: {resultLine(finished, plies)}</div>}
+        {ranked && !finished && (
           <p className="fine">
-            You are White. One attempt per day; refreshing continues the same game. Fewer moves to checkmate = higher rank.
+            You are White. Your first game today is the one that counts; refreshing continues it. Fewer moves to
+            checkmate = higher rank.
           </p>
         )}
+        {notice && <div className="banner">{notice}</div>}
+        <button className="ghost" disabled={busy} onClick={() => setConfirmReset(true)}>
+          🔄 {finished ? 'Play again (practice)' : 'Reset the game'}
+        </button>
+        {(!ranked || finished) && <DailyResult challenge={challenge} />}
       </aside>
+      {confirmReset && (
+        <div className="modal-bg" onClick={() => setConfirmReset(false)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <p>{resetWarning(ranked, !!finished)}</p>
+            <div className="modal-actions">
+              <button onClick={() => setConfirmReset(false)}>Cancel</button>
+              <button className="danger" onClick={() => void doReset()}>{finished ? 'Play again' : 'Reset'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
+}
+
+function resetWarning(ranked: boolean, finished: boolean) {
+  if (ranked && !finished) {
+    return "Give up this game? It's your ranked game for today, so it counts as a loss. Anything after this is practice.";
+  }
+  if (ranked) return 'Your result is saved. Play the same rules again just for practice?';
+  return finished ? 'Another practice game with the same rules?' : 'Start this practice game over?';
 }
 
 /* ------------------------------------------------------- results */
 
 function resultLine(f: FinishedDTO, plies: number | null) {
   const moves = plies ? Math.ceil(plies / 2) : 0;
+  if (f.endReason === 'reset') return `🏳️ Gave up after ${moves} moves`;
   if (f.result === 'white') return `✅ Won in ${moves} moves 💀`;
   if (f.result === 'draw') return `🤝 Draw (${f.endReason})`;
   return `💀 Lost after ${moves} moves`;
 }
 
-function DailyResult({ challenge, finished }: { challenge: DailyChallengeDTO; finished: FinishedDTO }) {
+/** Today's ranked result (attempt 1), with rank, share text and leaderboard. */
+function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
   const [me, setMe] = useState<MyDailyDTO | null>(null);
   const [lb, setLb] = useState<LeaderboardDTO | null>(null);
   const { copied, copy } = useCopy();
@@ -167,8 +222,9 @@ function DailyResult({ challenge, finished }: { challenge: DailyChallengeDTO; fi
     api.leaderboard(challenge.day).then(setLb).catch(() => {});
   }, [challenge.day]);
 
+  if (!me?.finished) return null;
   const rules = decodeRules(challenge.rules)!;
-  const line = resultLine(finished, me?.plyCount ?? null);
+  const line = resultLine(me.finished, me.plyCount);
   const shareText = [
     `Brainrot Chess #${challenge.number} ${cursedSummary(rules)}`,
     line,

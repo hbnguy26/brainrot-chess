@@ -18,6 +18,10 @@ export type DailyMoveRequest = z.infer<typeof DailyMoveRequest>;
 
 export const PlayerQuery = z.object({ playerId });
 
+/** Give up the current game and start today's rules again. gameId = the game being reset (idempotency). */
+export const ResetDailyRequest = z.object({ playerId, gameId: z.uuid() });
+export type ResetDailyRequest = z.infer<typeof ResetDailyRequest>;
+
 /* ---------------------------------------------------------- responses */
 
 export type GameResult = 'white' | 'black' | 'draw';
@@ -36,6 +40,7 @@ export interface DailyChallengeDTO {
 
 export interface FinishedDTO {
   result: GameResult;
+  /** checkmate, stalemate, …, or "reset" when the player gave up the game with Reset. */
   endReason: string;
   score: number;
 }
@@ -45,6 +50,9 @@ export interface DailyGameDTO {
   challenge: DailyChallengeDTO;
   moves: MoveDTO[];
   finished: FinishedDTO | null;
+  /** 1 = today's first game, the only one that counts. 2+ = practice after a reset. */
+  attempt: number;
+  ranked: boolean;
 }
 
 export interface DailyMoveResponse {
@@ -65,6 +73,8 @@ export interface MyDailyDTO {
   /** "Top 23%": rank / total as a percentage, rounded up. */
   topPercent: number | null;
   streak: number;
+  /** Games started today, including practice resets. */
+  attempts: number;
 }
 
 export interface DailyStatsDTO {

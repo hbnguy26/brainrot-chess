@@ -100,6 +100,30 @@ export const dailyEntries = pgTable(
   ],
 );
 
+/** Most attempts (1 ranked + practice resets) one player can make on one day. */
+export const MAX_DAILY_ATTEMPTS = 20;
+
+/**
+ * Every game a player starts on a day's challenge, in order. Attempt 1 is the ranked one
+ * (the same game as daily_entries.game_id); later attempts come from "Reset the game" and are
+ * practice only. The latest attempt is the game a refresh resumes.
+ */
+export const dailyAttempts = pgTable(
+  'daily_attempts',
+  {
+    day: date('day', { mode: 'string' }).notNull().references(() => dailyChallenges.day),
+    playerId: uuid('player_id').notNull().references(() => players.id),
+    attempt: smallint('attempt').notNull(),
+    gameId: uuid('game_id').notNull().unique().references(() => games.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Two resets of the same game cannot both create the next attempt.
+    primaryKey({ columns: [t.day, t.playerId, t.attempt] }),
+    check('daily_attempts_range', sql`${t.attempt} between 1 and ${sql.raw(String(MAX_DAILY_ATTEMPTS))}`),
+  ],
+);
+
 /** Read model, refreshed by the stats job / on read with a TTL. */
 export const dailyStats = pgTable('daily_stats', {
   day: date('day', { mode: 'string' }).primaryKey().references(() => dailyChallenges.day),

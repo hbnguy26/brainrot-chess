@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
-import { type Db, dailyEntries, games, migrationsFolder, moves, players, schema } from '@brainrot/db';
+import { type Db, MAX_DAILY_ATTEMPTS, dailyEntries, games, migrationsFolder, moves, players, schema } from '@brainrot/db';
 import { CLASSIC_RULES, decodeRules, getStatus, legalMoves, pickBotMove, replay, seededRng } from '@brainrot/engine';
 import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -153,6 +153,75 @@ describe('moves', () => {
   });
 });
 
+describe('reset the game', () => {
+  const firstMove = (rules: string) => legalMoves(replay(decodeRules(rules)!, []))[0];
+
+  it('resetting the ranked game records it as a loss and starts a practice game', async () => {
+    const p = randomUUID();
+    const a = await daily.start(p);
+    expect(a).toMatchObject({ attempt: 1, ranked: true });
+    const m = firstMove(a.challenge.rules);
+    await daily.move(a.gameId, { playerId: p, from: m.from, to: m.to });
+
+    const b = await daily.reset({ playerId: p, gameId: a.gameId });
+    expect(b).toMatchObject({ attempt: 2, ranked: false, moves: [], finished: null });
+    expect(b.gameId).not.toBe(a.gameId);
+
+    // The ranked attempt is now a finished loss: no escaping a bad game with Reset.
+    const [entry] = await db.select().from(dailyEntries).where(eq(dailyEntries.playerId, p));
+    expect(entry).toMatchObject({ gameId: a.gameId, won: false, plyCount: 2, score: 1_000_002 });
+    const [old] = await db.select().from(games).where(eq(games.id, a.gameId));
+    expect(old).toMatchObject({ result: 'black', endReason: 'reset' });
+
+    // A refresh resumes the practice game, and the old game takes no more moves.
+    expect((await daily.start(p)).gameId).toBe(b.gameId);
+    await rejectsWith(daily.move(a.gameId, { playerId: p, from: m.from, to: m.to }), 'conflict');
+    const me = await daily.me(p);
+    expect(me).toMatchObject({ played: true, rank: 1, total: 1, attempts: 2 });
+    expect(me.finished).toMatchObject({ result: 'black', endReason: 'reset' });
+  });
+
+  it('practice games are played and refereed but never touch the leaderboard', async () => {
+    const p = randomUUID();
+    const { game } = await playToEnd(p);
+    const ranked = (await db.select().from(dailyEntries).where(eq(dailyEntries.playerId, p)))[0];
+
+    const practice = await daily.reset({ playerId: p, gameId: game.gameId });
+    expect(practice.ranked).toBe(false);
+    await rejectsWith(daily.move(practice.gameId, { playerId: p, from: 0, to: 63 }), 'illegal_move');
+    const m = firstMove(practice.challenge.rules);
+    const res = await daily.move(practice.gameId, { playerId: p, from: m.from, to: m.to });
+    expect(res.plyCount).toBe(2);
+
+    expect(await db.$count(dailyEntries)).toBe(1);
+    expect((await db.select().from(dailyEntries).where(eq(dailyEntries.playerId, p)))[0]).toEqual(ranked);
+    const lb = await daily.leaderboard(game.challenge.day);
+    expect(lb.top).toHaveLength(1);
+  });
+
+  it('a double-clicked reset creates exactly one new game', async () => {
+    const p = randomUUID();
+    const a = await daily.start(p);
+    const [x, y] = await Promise.all([
+      daily.reset({ playerId: p, gameId: a.gameId }),
+      daily.reset({ playerId: p, gameId: a.gameId }),
+    ]);
+    expect(x.gameId).toBe(y.gameId);
+    expect(await db.$count(schema.dailyAttempts)).toBe(2);
+  });
+
+  it('refuses resets for other players, before starting, and past the daily cap', async () => {
+    const p = randomUUID();
+    await rejectsWith(daily.reset({ playerId: p, gameId: randomUUID() }), 'not_found');
+    let g = await daily.start(p);
+    // Someone else's id: they have no game today, so there is nothing of theirs to reset.
+    await rejectsWith(daily.reset({ playerId: randomUUID(), gameId: g.gameId }), 'not_found');
+    for (let i = 1; i < MAX_DAILY_ATTEMPTS; i++) g = await daily.reset({ playerId: p, gameId: g.gameId });
+    expect(g.attempt).toBe(MAX_DAILY_ATTEMPTS);
+    await rejectsWith(daily.reset({ playerId: p, gameId: g.gameId }), 'conflict');
+  });
+});
+
 describe('finishing, ranking, streaks, stats', () => {
   it('finishes a full game, scores it, and ranks it', async () => {
     const p = randomUUID();
@@ -232,6 +301,16 @@ describe('HTTP', () => {
       method: 'POST', body: JSON.stringify({ playerId: p, from: 0, to: 63 }), headers: { 'content-type': 'application/json' },
     });
     expect(illegal.status).toBe(422);
+
+    const reset = await app.request('/api/daily/reset', {
+      method: 'POST', body: JSON.stringify({ playerId: p, gameId }), headers: { 'content-type': 'application/json' },
+    });
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toMatchObject({ attempt: 2, ranked: false });
+    const badReset = await app.request('/api/daily/reset', {
+      method: 'POST', body: JSON.stringify({ playerId: p }), headers: { 'content-type': 'application/json' },
+    });
+    expect(badReset.status).toBe(400);
 
     expect((await app.request('/api/daily/2026-12-01/leaderboard')).status).toBe(404);
     expect((await app.request(`/api/daily/me?playerId=${p}`)).status).toBe(200);

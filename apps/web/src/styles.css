@@ -165,3 +165,5 @@ button:disabled { opacity: 0.4; cursor: default; }
 .lb tr:last-child td { border-bottom: 0; }
 .lb td:first-child { color: var(--muted); width: 2.5em; }
 .lb .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.practice-tag { align-self: flex-start; background: var(--panel); border: 2px dashed var(--muted); border-radius: 10px; padding: 4px 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.ghost:disabled { opacity: 0.5; cursor: wait; }

@@ -1,6 +1,6 @@
 // HTTP adapter: validates input with the shared contracts and maps domain errors to status codes.
 import {
-  API_VERSION, DailyMoveRequest, type ErrorDTO, PlayerQuery, StartDailyRequest, dayString,
+  API_VERSION, DailyMoveRequest, type ErrorDTO, PlayerQuery, ResetDailyRequest, StartDailyRequest, dayString,
 } from '@brainrot/contracts';
 import { zValidator } from '@hono/zod-validator';
 import { type Context, Hono } from 'hono';
@@ -39,6 +39,10 @@ export function createApp(daily: DailyService, opts: { corsOrigin?: string } = {
 
   app.post('/api/daily/start', zValidator('json', StartDailyRequest, badRequest), async (c) =>
     c.json(await daily.start(c.req.valid('json').playerId)),
+  );
+
+  app.post('/api/daily/reset', zValidator('json', ResetDailyRequest, badRequest), async (c) =>
+    c.json(await daily.reset(c.req.valid('json'))),
   );
 
   app.post(

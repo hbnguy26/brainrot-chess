@@ -3,9 +3,11 @@
 import { randomUUID } from 'node:crypto';
 import type {
   DailyChallengeDTO, DailyGameDTO, DailyMoveRequest, DailyMoveResponse, DailyStatsDTO, FinishedDTO, LeaderboardDTO,
-  LeaderboardRowDTO, MyDailyDTO,
+  LeaderboardRowDTO, MyDailyDTO, ResetDailyRequest,
 } from '@brainrot/contracts';
-import { type Db, dailyChallenges, dailyEntries, dailyStats, games, moves, players, rulesets } from '@brainrot/db';
+import {
+  type Db, MAX_DAILY_ATTEMPTS, dailyAttempts, dailyChallenges, dailyEntries, dailyStats, games, moves, players, rulesets,
+} from '@brainrot/db';
 import {
   dailyScore, decodeRules, encodeRules, findMove, getStatus, hashString, makeMove, pickBotMove, randomDailyRules,
   replay, resultOf, seededRng,
@@ -58,52 +60,116 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
 
   const todayChallenge = () => getChallenge(today(), true);
 
+  /** Result of a finished game, ranked or practice. The score uses the same formula as the leaderboard. */
   async function finishedOf(gameId: string): Promise<FinishedDTO | null> {
     const [row] = await db
-      .select({ result: games.result, endReason: games.endReason, score: dailyEntries.score })
+      .select({ result: games.result, endReason: games.endReason, plyCount: games.plyCount })
       .from(games)
-      .innerJoin(dailyEntries, eq(dailyEntries.gameId, games.id))
       .where(eq(games.id, gameId));
-    if (!row?.result || row.score === null) return null;
-    return { result: row.result, endReason: row.endReason ?? '', score: row.score };
+    if (!row?.result) return null;
+    return { result: row.result, endReason: row.endReason ?? '', score: dailyScore(row.result, row.plyCount) };
   }
 
-  async function loadGame(gameId: string, challenge: DailyChallengeDTO): Promise<DailyGameDTO> {
+  async function loadGame(gameId: string, challenge: DailyChallengeDTO, attempt: number): Promise<DailyGameDTO> {
     const log = await db
       .select({ from: moves.fromSq, to: moves.toSq })
       .from(moves)
       .where(eq(moves.gameId, gameId))
       .orderBy(asc(moves.ply));
-    return { gameId, challenge, moves: log, finished: await finishedOf(gameId) };
+    return { gameId, challenge, moves: log, finished: await finishedOf(gameId), attempt, ranked: attempt === 1 };
+  }
+
+  type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+  /** The player's most recent attempt today: the game a refresh resumes. */
+  async function latestAttempt(q: Db | Tx, day: string, playerId: string, lock = false) {
+    const query = q
+      .select({ attempt: dailyAttempts.attempt, gameId: dailyAttempts.gameId })
+      .from(dailyAttempts)
+      .where(and(eq(dailyAttempts.day, day), eq(dailyAttempts.playerId, playerId)))
+      .orderBy(desc(dailyAttempts.attempt))
+      .limit(1);
+    const [row] = lock ? await query.for('update') : await query;
+    return row ?? null;
+  }
+
+  async function newGame(tx: Tx, challenge: DailyChallengeDTO, playerId: string, attempt: number) {
+    const id = randomUUID();
+    await tx.insert(games).values({ id, mode: 'daily', rulesetCode: challenge.rules, whitePlayerId: playerId });
+    // (day, player_id, attempt) primary key: a raced duplicate fails here instead of making two games.
+    await tx.insert(dailyAttempts).values({ day: challenge.day, playerId, attempt, gameId: id });
+    return id;
   }
 
   /**
-   * Start today's challenge, or return the game already started today (with its moves)
+   * Start today's challenge, or return the latest game already started today (with its moves)
    * so a refresh resumes the same game instead of granting a retry.
    */
   async function start(playerId: string): Promise<DailyGameDTO> {
     const challenge = await todayChallenge();
     const attempt = async () => {
-      const gameId = await db.transaction(async (tx) => {
+      const current = await db.transaction(async (tx) => {
         await tx.insert(players).values({ id: playerId }).onConflictDoNothing();
-        const [entry] = await tx
-          .select({ gameId: dailyEntries.gameId })
-          .from(dailyEntries)
-          .where(and(eq(dailyEntries.day, challenge.day), eq(dailyEntries.playerId, playerId)));
-        if (entry) return entry.gameId;
-        const id = randomUUID();
-        await tx.insert(games).values({ id, mode: 'daily', rulesetCode: challenge.rules, whitePlayerId: playerId });
-        // The (day, player_id) primary key makes a second start for today impossible.
-        await tx.insert(dailyEntries).values({ day: challenge.day, playerId, gameId: id });
-        return id;
+        const latest = await latestAttempt(tx, challenge.day, playerId);
+        if (latest) return latest;
+        const gameId = await newGame(tx, challenge, playerId, 1);
+        // The (day, player_id) primary key makes a second ranked entry for today impossible.
+        await tx.insert(dailyEntries).values({ day: challenge.day, playerId, gameId });
+        return { attempt: 1, gameId };
       });
-      return loadGame(gameId, challenge);
+      return loadGame(current.gameId, challenge, current.attempt);
     };
     try {
       return await attempt();
     } catch (e) {
       // Two starts raced (double click, two tabs): the loser re-reads the winner's game.
       if (isUniqueViolation(e)) return attempt();
+      throw e;
+    }
+  }
+
+  /**
+   * "Reset the game": give up the current game and start today's rules again.
+   * Only attempt 1 is ranked. Resetting it before it ends records it as a loss, so a reset can
+   * never be used to escape a losing ranked game. Every later attempt is practice.
+   * Idempotent on gameId: resetting a game that was already reset returns the newer game.
+   */
+  async function reset(req: ResetDailyRequest): Promise<DailyGameDTO> {
+    const challenge = await todayChallenge();
+    const run = async () => {
+      const current = await db.transaction(async (tx) => {
+        // Lock the latest attempt row: concurrent resets for this player run one after another.
+        const latest = await latestAttempt(tx, challenge.day, req.playerId, true);
+        if (!latest) throw new DomainError('not_found', "You haven't started today's challenge yet");
+        if (latest.gameId !== req.gameId) return latest; // already reset (double click, other tab)
+        if (latest.attempt >= MAX_DAILY_ATTEMPTS) {
+          throw new DomainError('conflict', `That's ${MAX_DAILY_ATTEMPTS} games today. Come back tomorrow!`);
+        }
+
+        const [game] = await tx.select().from(games).where(eq(games.id, latest.gameId)).for('update');
+        if (!game.result) {
+          const finishedAt = now();
+          await tx
+            .update(games)
+            .set({ result: 'black', endReason: 'reset', finishedAt })
+            .where(eq(games.id, game.id));
+          if (latest.attempt === 1) {
+            await tx
+              .update(dailyEntries)
+              .set({ won: false, plyCount: game.plyCount, score: dailyScore('black', game.plyCount), finishedAt })
+              .where(eq(dailyEntries.gameId, game.id));
+          }
+        }
+        const attempt = latest.attempt + 1;
+        return { attempt, gameId: await newGame(tx, challenge, req.playerId, attempt) };
+      });
+      return loadGame(current.gameId, challenge, current.attempt);
+    };
+    try {
+      return await run();
+    } catch (e) {
+      // Lost a race to another reset of the same game: return the game it created.
+      if (isUniqueViolation(e)) return run();
       throw e;
     }
   }
@@ -201,6 +267,11 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
       .from(dailyEntries)
       .where(and(eq(dailyEntries.day, challenge.day), isNotNull(dailyEntries.score)));
 
+    const [{ attempts }] = await db
+      .select({ attempts: sql<number>`count(*)::int` })
+      .from(dailyAttempts)
+      .where(and(eq(dailyAttempts.day, challenge.day), eq(dailyAttempts.playerId, playerId)));
+
     let rank: number | null = null;
     if (entry?.score != null) {
       const [{ better }] = await db
@@ -218,6 +289,7 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
       total,
       topPercent: rank && total ? Math.max(1, Math.ceil((rank / total) * 100)) : null,
       streak: await streakFor(playerId, challenge.day),
+      attempts,
     };
   }
 
@@ -279,7 +351,7 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
     return { challenge, top, stats: await getStats(day) };
   }
 
-  return { today, todayChallenge, ensureUpcoming, start, move, me, leaderboard, getStats, computeStats, streakFor };
+  return { today, todayChallenge, ensureUpcoming, start, reset, move, me, leaderboard, getStats, computeStats, streakFor };
 }
 
 function statsDTO(row: {

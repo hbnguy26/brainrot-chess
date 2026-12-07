@@ -7,6 +7,7 @@ Chess, but you decide how every piece moves. Pawns that jump like knights. A kin
 ## Features
 - **Custom movement per piece**: any piece can use any other piece's movement. Check, checkmate, stalemate and promotion all follow the custom rules.
 - **Daily Challenge**: one cursed ruleset per day, the same for everyone, starting at midnight New York time. Beat the bot in as few moves as possible. Leaderboard, "Top X%", streaks and a result you can paste into a group chat.
+  - **Reset the game** to replay today's rules. Only the first game counts: resetting it before it ends is a loss, later games are practice.
 - **Presets** (Horse Pawns, Everyone is a Queen, Upside Down, …) and a 🎲 full-random button.
 - **Chaos mode**: the rules re-roll every 3 moves.
 - **Share links**: the ruleset is encoded in the URL hash (`#r-nnbrqk-chaos`).
@@ -24,7 +25,7 @@ apps/server         Hono API. Domain logic (daily-service) is separate from HTTP
 
 - **The server is the referee.** For each move it locks the game row, replays the move log with the shared engine, checks the move, plays the bot's reply with a seeded PRNG, and stores both in one transaction. A refresh resumes the game; it never grants a retry.
 - **Moves are an append-only event log.** Replays, cheat checks and stats are all derived from it.
-- **The database enforces the rules that matter**: one daily attempt per player (primary key), one write per ply (primary key), valid squares and results (check constraints).
+- **The database enforces the rules that matter**: one ranked attempt per player per day (primary key), one new game per reset (primary key), one write per ply (primary key), valid squares and results (check constraints).
 - Design notes and trade-offs: [docs/database-plan.md](docs/database-plan.md).
 
 ## Run locally

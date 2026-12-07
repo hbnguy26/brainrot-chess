@@ -1,6 +1,6 @@
 # Database plan: Daily Challenge
 
-Status: **Draft**. Section 7 lists the decisions that are still open.
+Status: **Implemented** (migration `packages/db/drizzle/0000_init.sql`). The decisions in section 7 were filled in with the recommended defaults; review them.
 Last updated: 2026-12-06
 
 ## 1. Scope
@@ -13,7 +13,9 @@ The schema is built so that online multiplayer and replays can reuse it later (`
 
 **Chosen:** Neon Free plan.
 
-**Why:**
+**Region:** a US region (e.g. AWS US East), because the players are in the US. The API server should run in the same region so each move is one short hop to the database.
+
+**Why Neon:**
 - Free with no time limit, no credit card.
 - 1 GB storage per project.
 - Does not pause the project after days of inactivity, unlike Supabase. An idle database only *suspends compute*, so the first query after idle is a little slower.
@@ -31,17 +33,25 @@ The schema is built so that online multiplayer and replays can reuse it later (`
 
 Free-tier terms change often. Check the provider's pricing page again before relying on these numbers.
 
-## 3. Prerequisite: games must be verifiable
+## 3. Anti-cheat: the server is the referee
 
-The bot runs in the browser and currently uses `Math.random()`. Because of that, the server cannot check a submitted result: a player could make the bot play badly and submit "won in 5 moves".
+**Implemented: approach A, server-side referee, one request per move.** For each move, the server:
+1. locks the game row (`select … for update`) so concurrent requests for the same game run one after another;
+2. replays the move log with the shared engine (`@brainrot/engine`);
+3. checks the human move is legal;
+4. plays the bot's reply with a **seeded** PRNG (seed = `gameId:ply`);
+5. stores both moves in the same transaction.
 
-**Recommended approach (B): deterministic replay**
-- The bot uses a seeded PRNG. Seed = `day + game_id`.
-- The client plays offline, then submits the full move list.
-- The server replays the game with the same shared engine and the same seed. It rejects the game if any player move is illegal, or if any bot move differs from what the bot would have played.
-- Requirement: the engine must give identical results in the browser and on the server, so no `Math.random()` and no dependence on the environment.
+**Why not approach B?** B was the original recommendation: the client plays offline, the server replays the submitted game. Implementing it exposed a hole: with B, **refreshing the page restarts the game against the exact same bot**, so a player can retry until they win and only submit that run. With A:
+- every move is recorded as it happens, so a refresh *resumes* the game instead of granting a retry;
+- the extra latency is hidden by the bot's existing ~450 ms "thinking" pause;
+- the same per-move, server-authoritative design is what online multiplayer needs, so it gets reused there.
 
-**Alternative (A):** run the bot on the server, one network round trip per move. Simpler to trust, but costs more and adds latency. See the open decisions in section 7.
+The bot stays seeded, so any stored game can be re-derived and checked: given the log, the bot's moves are reproducible.
+
+**Known limits**
+- The player id is anonymous and acts like a password. Anyone who has it can play as that player, and clearing browser storage gives a new identity (decision 4).
+- The bot is deterministic, so a player could explore lines in the offline mode with the same rules. Acceptable for a friendly leaderboard.
 
 ## 4. Schema
 
@@ -100,6 +110,8 @@ players ──┬──< daily_entries >── daily_challenges ──> rulesets
 Rows are never updated or deleted. Game state, replays, cheat checks and stats are all *derived* from this table.
 
 ### `daily_entries`
+Created when the player **starts** today's challenge, not when they finish. That is what makes "one attempt per day" mean one *start* per day. `won`, `ply_count`, `score` and `finished_at` are filled in when the game ends.
+
 | Column | Type | Notes |
 |---|---|---|
 | day | date → daily_challenges | PK part 1 |
@@ -136,6 +148,9 @@ Rows are never updated or deleted. Game state, replays, cheat checks and stats a
 - **Ruleset selection** skips rulesets marked `is_broken` (once the tablebase exists).
 - **Secrets:** the connection string lives only in env vars or a secret manager, never in git. Always connect with SSL (`sslmode=require`).
 - **Migrations:** Drizzle, written in TypeScript. Test each migration on a Neon branch before applying it to the main branch.
+- **Local development without Neon:** `DATABASE_URL=pglite` runs an embedded Postgres (PGlite) with the same migrations. The test suite uses this too, so SQL, locks and constraints are tested against real Postgres semantics.
+- **Self-healing:** if the scheduled job never ran, the first request of the day creates the challenges (`ensureUpcoming` is idempotent and seeded by the date).
+- **Stats read model:** `daily_stats` is served from cache and recomputed on read when older than 5 minutes. `npm run job:daily` also refreshes yesterday's and today's stats.
 - **Privacy:** no personal data. Players are identified only by an anonymous UUID.
 
 ### Capacity estimate (rough, measure later)
@@ -150,17 +165,17 @@ If growth becomes a problem, either:
 - move to a paid plan, or
 - compress finished games into one `bytea` column, 2 bytes per move ≈ 80 bytes per game, about 40× smaller than separate rows.
 
-## 7. Open decisions
+## 7. Decisions
 
-Fill in **Decision** and **Why**, then move each item into the decision log.
+These were filled in with the recommended defaults while implementing. **Review them**: if you disagree, change the code and write down why.
 
-| # | Question | Recommendation | Decision | Why |
-|---|---|---|---|---|
-| 1 | When does a "day" start: UTC or Vietnam time (UTC+7)? | Pick one fixed timezone for everyone (Wordle-style). Base it on where most players are | | |
-| 2 | Score formula: how do losses and draws rank? | Win in fewer plies > win in more plies > draw > loss that lasted longer > shorter loss | | |
-| 3 | Anti-cheat: (A) server-side bot or (B) seeded bot + replay? | B: cheaper, works offline, good engineering story | | |
-| 4 | Anonymous ids: clearing localStorage loses the streak, and players can make new ids to replay. Accept for now? | Accept now; add optional login later only if cheating or lost streaks become real problems | | |
-| 5 | Moves in a separate `moves` table, or an array inside `games`? | Separate table, shared with multiplayer (written move by move) | | |
+| # | Question | Decision | Why |
+|---|---|---|---|
+| 1 | When does a "day" start? | Midnight **America/New_York**, the same moment for everyone (`DAILY_TIMEZONE`) | The players are in the US. One clock keeps a single leaderboard per day. US Eastern is the largest US time zone by population; the West Coast gets the new challenge at 9 pm. An IANA zone (not a fixed offset) because the US observes daylight saving time |
+| 2 | Score formula | `win: 3,000,000 − plies` · `draw: 2,000,000` · `loss: 1,000,000 + plies` (`dailyScore` in the engine) | Any win beats any draw, which beats any loss. Faster wins and longer survival rank higher |
+| 3 | Anti-cheat | **A: server-side referee per move** (changed from the original B recommendation) | See section 3: B allowed unlimited retries by refreshing |
+| 4 | Anonymous ids | Accepted for now | Login adds friction that hurts sharing. Revisit if cheating or lost streaks become real problems |
+| 5 | Separate `moves` table? | Yes | Needed for per-move writes (decision 3) and shared with multiplayer |
 
 ## 8. Out of scope
 

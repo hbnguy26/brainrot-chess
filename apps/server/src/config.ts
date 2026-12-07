@@ -1,0 +1,46 @@
+import { assertTimeZone } from './day';
+
+export interface DailyConfig {
+  /** IANA time zone whose midnight starts a new challenge. DST-aware. */
+  timeZone: string;
+  /** Day that is challenge #1. */
+  epoch: string;
+  /** How many days of challenges to keep generated ahead of time. */
+  daysAhead: number;
+  /** How old cached daily_stats may be before it is recomputed on read. */
+  statsTtlMs: number;
+}
+
+export interface Config {
+  port: number;
+  databaseUrl: string;
+  corsOrigin?: string;
+  daily: DailyConfig;
+}
+
+export const DEFAULT_DAILY: DailyConfig = {
+  timeZone: 'America/New_York',
+  epoch: '2026-12-06',
+  daysAhead: 7,
+  statsTtlMs: 5 * 60_000,
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const databaseUrl = env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error(
+      'DATABASE_URL is not set. Run `neon env pull` (writes .env.local), or copy .env.example to .env and paste your Neon *pooled* connection string.',
+    );
+  }
+  assertTimeZone(env.DAILY_TIMEZONE ?? DEFAULT_DAILY.timeZone);
+  return {
+    port: Number(env.PORT ?? 8787),
+    databaseUrl,
+    corsOrigin: env.CORS_ORIGIN || undefined,
+    daily: {
+      ...DEFAULT_DAILY,
+      timeZone: env.DAILY_TIMEZONE ?? DEFAULT_DAILY.timeZone,
+      epoch: env.DAILY_EPOCH ?? DEFAULT_DAILY.epoch,
+    },
+  };
+}

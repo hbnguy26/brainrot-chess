@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type Board, type GameState, type Rules, CLASSIC_RULES, getStatus, inCheck, legalMoves, makeMove, newGame, square,
 } from './chess';
-import { decodeRules, encodeRules } from '../meta';
+import { decodeRules, encodeRules } from './rules';
 
 const play = (s: GameState, from: number, to: number) => {
   const m = legalMoves(s, from).find((m) => m.to === to);

@@ -1,0 +1,60 @@
+// HTTP adapter: validates input with the shared contracts and maps domain errors to status codes.
+import {
+  API_VERSION, DailyMoveRequest, type ErrorDTO, PlayerQuery, StartDailyRequest, dayString,
+} from '@brainrot/contracts';
+import { zValidator } from '@hono/zod-validator';
+import { type Context, Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { z } from 'zod';
+import type { DailyService } from './daily-service';
+import { DomainError, HTTP_STATUS } from './errors';
+
+const badRequest = (result: { success: boolean; error?: unknown }, c: Context) => {
+  if (result.success) return;
+  const message = result.error instanceof z.ZodError ? z.prettifyError(result.error) : 'Invalid request';
+  return c.json<ErrorDTO>({ error: 'bad_request', message }, 400);
+};
+
+export function createApp(daily: DailyService, opts: { corsOrigin?: string } = {}) {
+  const app = new Hono();
+  if (opts.corsOrigin) app.use('/api/*', cors({ origin: opts.corsOrigin }));
+
+  app.onError((err, c) => {
+    if (err instanceof DomainError) {
+      return c.json<ErrorDTO>({ error: err.code, message: err.message }, HTTP_STATUS[err.code] as ContentfulStatusCode);
+    }
+    // Hono's own client errors, e.g. a malformed JSON body: still the client's fault, not a 500.
+    if (err instanceof HTTPException && err.status < 500) {
+      return c.json<ErrorDTO>({ error: 'bad_request', message: err.message }, err.status as ContentfulStatusCode);
+    }
+    console.error(err);
+    return c.json<ErrorDTO>({ error: 'internal', message: 'Something broke on our side.' }, 500);
+  });
+
+  app.get('/api/health', (c) => c.json({ ok: true, apiVersion: API_VERSION }));
+
+  app.get('/api/daily', async (c) => c.json(await daily.todayChallenge()));
+
+  app.post('/api/daily/start', zValidator('json', StartDailyRequest, badRequest), async (c) =>
+    c.json(await daily.start(c.req.valid('json').playerId)),
+  );
+
+  app.post(
+    '/api/daily/games/:gameId/moves',
+    zValidator('param', z.object({ gameId: z.uuid() }), badRequest),
+    zValidator('json', DailyMoveRequest, badRequest),
+    async (c) => c.json(await daily.move(c.req.valid('param').gameId, c.req.valid('json'))),
+  );
+
+  app.get('/api/daily/me', zValidator('query', PlayerQuery, badRequest), async (c) =>
+    c.json(await daily.me(c.req.valid('query').playerId)),
+  );
+
+  app.get('/api/daily/:day/leaderboard', zValidator('param', z.object({ day: dayString }), badRequest), async (c) =>
+    c.json(await daily.leaderboard(c.req.valid('param').day)),
+  );
+
+  return app;
+}

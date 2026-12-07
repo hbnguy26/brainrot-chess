@@ -1,0 +1,46 @@
+import type {
+  DailyGameDTO, DailyMoveRequest, DailyMoveResponse, ErrorCode, ErrorDTO, LeaderboardDTO, MyDailyDTO,
+} from '@brainrot/contracts';
+
+// Same origin by default (Vite proxies /api to the server in dev). Override for a separate API host.
+const BASE: string = import.meta.env.VITE_API_URL ?? '';
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: ErrorCode, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(BASE + path, { ...init, headers: { 'content-type': 'application/json' } });
+  const body = (await res.json().catch(() => null)) as (T & Partial<ErrorDTO>) | null;
+  if (!res.ok || body === null) {
+    throw new ApiError(res.status, body?.error ?? 'internal', body?.message ?? `HTTP ${res.status}`);
+  }
+  return body;
+}
+
+export const api = {
+  me: (playerId: string) => call<MyDailyDTO>(`/api/daily/me?playerId=${encodeURIComponent(playerId)}`),
+  start: (playerId: string) => call<DailyGameDTO>('/api/daily/start', { method: 'POST', body: JSON.stringify({ playerId }) }),
+  move: (gameId: string, body: DailyMoveRequest) =>
+    call<DailyMoveResponse>(`/api/daily/games/${gameId}/moves`, { method: 'POST', body: JSON.stringify(body) }),
+  leaderboard: (day: string) => call<LeaderboardDTO>(`/api/daily/${day}/leaderboard`),
+};
+
+const KEY = 'brainrot.playerId';
+let fallbackId: string | null = null;
+
+/** Anonymous identity kept in this browser. Clearing site data starts a new player. */
+export function getPlayerId(): string {
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch {
+    return (fallbackId ??= crypto.randomUUID());
+  }
+}

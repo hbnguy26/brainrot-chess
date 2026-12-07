@@ -1,0 +1,298 @@
+// Daily Challenge domain logic. It talks to the database through Drizzle only,
+// gets "now" injected (so tests can time travel), and knows nothing about HTTP.
+import { randomUUID } from 'node:crypto';
+import type {
+  DailyChallengeDTO, DailyGameDTO, DailyMoveRequest, DailyMoveResponse, DailyStatsDTO, FinishedDTO, LeaderboardDTO,
+  LeaderboardRowDTO, MyDailyDTO,
+} from '@brainrot/contracts';
+import { type Db, dailyChallenges, dailyEntries, dailyStats, games, moves, players, rulesets } from '@brainrot/db';
+import {
+  dailyScore, decodeRules, encodeRules, findMove, getStatus, hashString, makeMove, pickBotMove, randomDailyRules,
+  replay, resultOf, seededRng,
+} from '@brainrot/engine';
+import { and, asc, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
+import type { DailyConfig } from './config';
+import { addDays, dayFor, dayNumber } from './day';
+import { DomainError, isUniqueViolation } from './errors';
+import { wilson } from './stats';
+
+export interface DailyServiceDeps {
+  db: Db;
+  config: DailyConfig;
+  now?: () => Date;
+}
+
+export type DailyService = ReturnType<typeof createDailyService>;
+
+/** Public, non-reversible nickname for anonymous players (never leak the id itself). */
+export const anonName = (playerId: string) => `anon-${hashString(playerId).toString(36).padStart(4, '0').slice(0, 4)}`;
+
+export function createDailyService({ db, config, now = () => new Date() }: DailyServiceDeps) {
+  const today = () => dayFor(now(), config.timeZone);
+
+  /** Make sure challenges exist for `from` and the next days. Safe to run any number of times. */
+  async function ensureUpcoming(from = today()) {
+    const days = Array.from({ length: config.daysAhead }, (_, i) => addDays(from, i));
+    // Seeded by the date, so every run (and every server) picks the same ruleset for a day.
+    const rows = days.map((day) => ({
+      day,
+      number: dayNumber(day, config.epoch),
+      rulesetCode: encodeRules(randomDailyRules(seededRng(`daily:${day}`))),
+    }));
+    await db.insert(rulesets).values(rows.map((r) => ({ code: r.rulesetCode }))).onConflictDoNothing();
+    await db.insert(dailyChallenges).values(rows).onConflictDoNothing();
+    return rows;
+  }
+
+  async function getChallenge(day: string, createIfMissing: boolean): Promise<DailyChallengeDTO> {
+    const find = () => db.select().from(dailyChallenges).where(eq(dailyChallenges.day, day));
+    let [row] = await find();
+    if (!row && createIfMissing) {
+      // Self-healing: if the scheduled job never ran, the first visitor creates the challenges.
+      await ensureUpcoming(day);
+      [row] = await find();
+    }
+    if (!row) throw new DomainError('not_found', `No challenge for ${day}`);
+    return { day: row.day, number: row.number, rules: row.rulesetCode };
+  }
+
+  const todayChallenge = () => getChallenge(today(), true);
+
+  async function finishedOf(gameId: string): Promise<FinishedDTO | null> {
+    const [row] = await db
+      .select({ result: games.result, endReason: games.endReason, score: dailyEntries.score })
+      .from(games)
+      .innerJoin(dailyEntries, eq(dailyEntries.gameId, games.id))
+      .where(eq(games.id, gameId));
+    if (!row?.result || row.score === null) return null;
+    return { result: row.result, endReason: row.endReason ?? '', score: row.score };
+  }
+
+  async function loadGame(gameId: string, challenge: DailyChallengeDTO): Promise<DailyGameDTO> {
+    const log = await db
+      .select({ from: moves.fromSq, to: moves.toSq })
+      .from(moves)
+      .where(eq(moves.gameId, gameId))
+      .orderBy(asc(moves.ply));
+    return { gameId, challenge, moves: log, finished: await finishedOf(gameId) };
+  }
+
+  /**
+   * Start today's challenge, or return the game already started today (with its moves)
+   * so a refresh resumes the same game instead of granting a retry.
+   */
+  async function start(playerId: string): Promise<DailyGameDTO> {
+    const challenge = await todayChallenge();
+    const attempt = async () => {
+      const gameId = await db.transaction(async (tx) => {
+        await tx.insert(players).values({ id: playerId }).onConflictDoNothing();
+        const [entry] = await tx
+          .select({ gameId: dailyEntries.gameId })
+          .from(dailyEntries)
+          .where(and(eq(dailyEntries.day, challenge.day), eq(dailyEntries.playerId, playerId)));
+        if (entry) return entry.gameId;
+        const id = randomUUID();
+        await tx.insert(games).values({ id, mode: 'daily', rulesetCode: challenge.rules, whitePlayerId: playerId });
+        // The (day, player_id) primary key makes a second start for today impossible.
+        await tx.insert(dailyEntries).values({ day: challenge.day, playerId, gameId: id });
+        return id;
+      });
+      return loadGame(gameId, challenge);
+    };
+    try {
+      return await attempt();
+    } catch (e) {
+      // Two starts raced (double click, two tabs): the loser re-reads the winner's game.
+      if (isUniqueViolation(e)) return attempt();
+      throw e;
+    }
+  }
+
+  /**
+   * The server is the referee: it checks the human move against the move log,
+   * plays the bot's reply with a seeded rng, and stores both in one transaction.
+   */
+  async function move(gameId: string, req: DailyMoveRequest): Promise<DailyMoveResponse> {
+    try {
+      return await db.transaction(async (tx) => {
+        // Row lock: concurrent requests for the same game wait here and then see the new state.
+        const [game] = await tx.select().from(games).where(eq(games.id, gameId)).for('update');
+        if (!game || game.mode !== 'daily') throw new DomainError('not_found', 'Game not found');
+        if (game.whitePlayerId !== req.playerId) throw new DomainError('forbidden', 'Not your game');
+        if (game.result) throw new DomainError('conflict', 'This game is already over');
+
+        const log = await tx
+          .select({ from: moves.fromSq, to: moves.toSq })
+          .from(moves)
+          .where(eq(moves.gameId, gameId))
+          .orderBy(asc(moves.ply));
+        let state = replay(decodeRules(game.rulesetCode)!, log);
+        if (state.turn !== 'w') throw new DomainError('conflict', 'Not your turn');
+
+        const human = findMove(state, req.from, req.to);
+        if (!human) throw new DomainError('illegal_move', 'That move is not legal in this position');
+        state = makeMove(state, human);
+        const newMoves = [{ gameId, ply: log.length + 1, fromSq: req.from, toSq: req.to }];
+
+        let status = getStatus(state);
+        let botMove: DailyMoveResponse['botMove'] = null;
+        if (status.kind === 'playing') {
+          const ply = log.length + 2;
+          const bot = pickBotMove(state, seededRng(`${gameId}:${ply}`))!;
+          state = makeMove(state, bot);
+          botMove = { from: bot.from, to: bot.to };
+          newMoves.push({ gameId, ply, fromSq: bot.from, toSq: bot.to });
+          status = getStatus(state);
+        }
+        await tx.insert(moves).values(newMoves);
+
+        const plyCount = log.length + newMoves.length;
+        const end = resultOf(status);
+        if (!end) {
+          await tx.update(games).set({ plyCount }).where(eq(games.id, gameId));
+          return { botMove, plyCount, finished: null };
+        }
+        const score = dailyScore(end.result, plyCount);
+        const finishedAt = now();
+        await tx
+          .update(games)
+          .set({ plyCount, result: end.result, endReason: end.endReason, finishedAt })
+          .where(eq(games.id, gameId));
+        await tx
+          .update(dailyEntries)
+          .set({ won: end.result === 'white', plyCount, score, finishedAt })
+          .where(eq(dailyEntries.gameId, gameId));
+        return { botMove, plyCount, finished: { ...end, score } };
+      });
+    } catch (e) {
+      // Backstop: the (game_id, ply) primary key rejected a duplicate write.
+      if (isUniqueViolation(e)) throw new DomainError('conflict', 'That move was already made. Refresh the game.');
+      throw e;
+    }
+  }
+
+  /** Consecutive days with a finished challenge, ending today or yesterday ("gaps and islands"). */
+  async function streakFor(playerId: string, day: string): Promise<number> {
+    const res = await db.execute(sql`
+      with d as (
+        select day from daily_entries
+        where player_id = ${playerId} and finished_at is not null and day <= ${day}::date
+      ),
+      islands as (
+        select day, day - (row_number() over (order by day))::int as island from d
+      )
+      select count(*)::int as streak, max(day)::text as last_day
+      from islands group by island order by max(day) desc limit 1
+    `);
+    const rows = ((res as { rows?: unknown[] }).rows ?? res) as { streak: number; last_day: string }[];
+    const last = rows[0];
+    if (!last) return 0;
+    return last.last_day === day || last.last_day === addDays(day, -1) ? last.streak : 0;
+  }
+
+  async function me(playerId: string): Promise<MyDailyDTO> {
+    const challenge = await todayChallenge();
+    const [entry] = await db
+      .select({ gameId: dailyEntries.gameId, plyCount: dailyEntries.plyCount, score: dailyEntries.score })
+      .from(dailyEntries)
+      .where(and(eq(dailyEntries.day, challenge.day), eq(dailyEntries.playerId, playerId)));
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(dailyEntries)
+      .where(and(eq(dailyEntries.day, challenge.day), isNotNull(dailyEntries.score)));
+
+    let rank: number | null = null;
+    if (entry?.score != null) {
+      const [{ better }] = await db
+        .select({ better: sql<number>`count(*)::int` })
+        .from(dailyEntries)
+        .where(and(eq(dailyEntries.day, challenge.day), gt(dailyEntries.score, entry.score)));
+      rank = better + 1;
+    }
+    return {
+      challenge,
+      played: !!entry,
+      finished: entry ? await finishedOf(entry.gameId) : null,
+      plyCount: entry?.plyCount ?? null,
+      rank,
+      total,
+      topPercent: rank && total ? Math.max(1, Math.ceil((rank / total) * 100)) : null,
+      streak: await streakFor(playerId, challenge.day),
+    };
+  }
+
+  async function computeStats(day: string): Promise<DailyStatsDTO> {
+    const [agg] = await db
+      .select({
+        games: sql<number>`count(*)::int`,
+        finished: sql<number>`count(${dailyEntries.score})::int`,
+        wins: sql<number>`(count(*) filter (where ${dailyEntries.won}))::int`,
+        avgPlies: sql<number | null>`(avg(${dailyEntries.plyCount}) filter (where ${dailyEntries.score} is not null))::float8`,
+      })
+      .from(dailyEntries)
+      .where(eq(dailyEntries.day, day));
+    const ci = wilson(agg.wins, agg.finished);
+    const row = {
+      day,
+      games: agg.games,
+      finished: agg.finished,
+      wins: agg.wins,
+      winRateLow: ci?.low ?? null,
+      winRateHigh: ci?.high ?? null,
+      avgPlies: agg.avgPlies,
+      computedAt: now(),
+    };
+    await db.insert(dailyStats).values(row).onConflictDoUpdate({ target: dailyStats.day, set: row });
+    return statsDTO(row);
+  }
+
+  /** Read model with a TTL: serve the cached row, recompute only when it is stale. */
+  async function getStats(day: string): Promise<DailyStatsDTO> {
+    const [row] = await db.select().from(dailyStats).where(eq(dailyStats.day, day));
+    if (row && now().getTime() - row.computedAt.getTime() < config.statsTtlMs) return statsDTO(row);
+    return computeStats(day);
+  }
+
+  async function leaderboard(day: string): Promise<LeaderboardDTO> {
+    const challenge = await getChallenge(day, day === today());
+    const rows = await db
+      .select({
+        playerId: dailyEntries.playerId,
+        displayName: players.displayName,
+        result: games.result,
+        plies: dailyEntries.plyCount,
+        score: dailyEntries.score,
+      })
+      .from(dailyEntries)
+      .innerJoin(games, eq(games.id, dailyEntries.gameId))
+      .innerJoin(players, eq(players.id, dailyEntries.playerId))
+      .where(and(eq(dailyEntries.day, day), isNotNull(dailyEntries.score)))
+      .orderBy(desc(dailyEntries.score), asc(dailyEntries.finishedAt))
+      .limit(10);
+
+    // Standard competition ranking: equal scores share a rank (1, 2, 2, 4).
+    const top: LeaderboardRowDTO[] = [];
+    rows.forEach((r, i) => {
+      const rank = i > 0 && r.score === rows[i - 1].score ? top[i - 1].rank : i + 1;
+      top.push({ rank, name: r.displayName ?? anonName(r.playerId), result: r.result!, plies: r.plies ?? 0 });
+    });
+    return { challenge, top, stats: await getStats(day) };
+  }
+
+  return { today, todayChallenge, ensureUpcoming, start, move, me, leaderboard, getStats, computeStats, streakFor };
+}
+
+function statsDTO(row: {
+  day: string; games: number; finished: number; wins: number; winRateLow: number | null; winRateHigh: number | null;
+  avgPlies: number | null; computedAt: Date;
+}): DailyStatsDTO {
+  return {
+    day: row.day,
+    games: row.games,
+    finished: row.finished,
+    wins: row.wins,
+    winRate: row.winRateLow === null || row.winRateHigh === null ? null : { low: row.winRateLow, high: row.winRateHigh },
+    avgPlies: row.avgPlies,
+    computedAt: row.computedAt.toISOString(),
+  };
+}

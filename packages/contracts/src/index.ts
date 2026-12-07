@@ -1,0 +1,99 @@
+// API contract shared by apps/server (validates requests) and apps/web (types responses).
+// Change a shape here and both sides fail to compile until they agree.
+import { z } from 'zod';
+
+export const API_VERSION = 1;
+
+const square = z.number().int().min(0).max(63);
+const playerId = z.uuid();
+export const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/* ----------------------------------------------------------- requests */
+
+export const StartDailyRequest = z.object({ playerId });
+export type StartDailyRequest = z.infer<typeof StartDailyRequest>;
+
+export const DailyMoveRequest = z.object({ playerId, from: square, to: square });
+export type DailyMoveRequest = z.infer<typeof DailyMoveRequest>;
+
+export const PlayerQuery = z.object({ playerId });
+
+/* ---------------------------------------------------------- responses */
+
+export type GameResult = 'white' | 'black' | 'draw';
+
+export interface MoveDTO {
+  from: number;
+  to: number;
+}
+
+export interface DailyChallengeDTO {
+  day: string;
+  number: number;
+  /** 6-char ruleset code, see encodeRules in @brainrot/engine */
+  rules: string;
+}
+
+export interface FinishedDTO {
+  result: GameResult;
+  endReason: string;
+  score: number;
+}
+
+export interface DailyGameDTO {
+  gameId: string;
+  challenge: DailyChallengeDTO;
+  moves: MoveDTO[];
+  finished: FinishedDTO | null;
+}
+
+export interface DailyMoveResponse {
+  /** Black's reply, or null if the game ended on White's move. */
+  botMove: MoveDTO | null;
+  plyCount: number;
+  finished: FinishedDTO | null;
+}
+
+export interface MyDailyDTO {
+  challenge: DailyChallengeDTO;
+  played: boolean;
+  finished: FinishedDTO | null;
+  plyCount: number | null;
+  /** 1-based rank among finished entries today, null if not finished. */
+  rank: number | null;
+  total: number;
+  /** "Top 23%": rank / total as a percentage, rounded up. */
+  topPercent: number | null;
+  streak: number;
+}
+
+export interface DailyStatsDTO {
+  day: string;
+  games: number;
+  finished: number;
+  wins: number;
+  /** Wilson 95% interval for the human win rate, null if no finished games. */
+  winRate: { low: number; high: number } | null;
+  avgPlies: number | null;
+  computedAt: string;
+}
+
+export interface LeaderboardRowDTO {
+  rank: number;
+  name: string;
+  result: GameResult;
+  plies: number;
+}
+
+export interface LeaderboardDTO {
+  challenge: DailyChallengeDTO;
+  top: LeaderboardRowDTO[];
+  stats: DailyStatsDTO;
+}
+
+export type ErrorCode = 'bad_request' | 'not_found' | 'forbidden' | 'conflict' | 'illegal_move' | 'internal';
+
+export interface ErrorDTO {
+  error: ErrorCode;
+  message: string;
+}

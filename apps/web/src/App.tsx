@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   type GameState, type Move, type PieceType, type Rules,
-  CLASSIC_RULES, PIECE_TYPES, fileOf, getStatus, inCheck, kingSquare, legalMoves, makeMove, newGame, other, rankOf, square,
-} from './engine/chess';
-import { pickBotMove } from './engine/bot';
-import { CAPTIONS, GLYPH, NAME, PRESETS, decodeRules, encodeRules, pick, randomRules, sameRules } from './meta';
+  CLASSIC_RULES, PIECE_TYPES, getStatus, inCheck, legalMoves, makeMove, newGame, other, pickBotMove,
+} from '@brainrot/engine';
+import { Board, useMemeFx } from './Board';
+import { DailyCard, DailyGame } from './Daily';
+import { COLOR_NAME, GLYPH, NAME, PRESETS, decodeRules, encodeRules, randomRules, sameRules } from './meta';
+import { useCopy } from './util';
 
 type Mode = 'pvp' | 'bot';
 interface Config {
@@ -14,7 +16,6 @@ interface Config {
 }
 
 const CHAOS_EVERY = 6; // plies = 3 full moves
-const COLOR_NAME = { w: 'White', b: 'Black' } as const;
 
 // Ruleset lives in the hash, e.g. #r-nnbrqk or #r-nnbrqk-chaos, so links work on any static host.
 function readUrl(): { config: Config; shared: boolean } {
@@ -29,33 +30,20 @@ function shareUrl(config: Config) {
   return u.toString();
 }
 
-function useCopy() {
-  const [copied, setCopied] = useState(false);
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      window.prompt('Copy this link:', text);
-      return;
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-  return { copied, copy };
-}
-
 export default function App() {
   const [initial] = useState(readUrl);
   const [config, setConfig] = useState(initial.config);
   const [gameId, setGameId] = useState(0);
-  const [screen, setScreen] = useState<'setup' | 'game'>('setup');
+  const [screen, setScreen] = useState<'setup' | 'game' | 'daily'>('setup');
 
+  if (screen === 'daily') return <DailyGame onExit={() => setScreen('setup')} />;
   if (screen === 'setup') {
     return (
       <Setup
         config={config}
         setConfig={setConfig}
         shared={initial.shared}
+        onDaily={() => setScreen('daily')}
         onStart={() => {
           setGameId((g) => g + 1);
           setScreen('game');
@@ -75,7 +63,13 @@ export default function App() {
 
 /* ---------------------------------------------------------------- setup */
 
-function Setup(props: { config: Config; setConfig: (c: Config) => void; shared: boolean; onStart: () => void }) {
+function Setup(props: {
+  config: Config;
+  setConfig: (c: Config) => void;
+  shared: boolean;
+  onStart: () => void;
+  onDaily: () => void;
+}) {
   const { config, setConfig } = props;
   const { copied, copy } = useCopy();
   const setRules = (rules: Rules) => setConfig({ ...config, rules });
@@ -85,6 +79,7 @@ function Setup(props: { config: Config; setConfig: (c: Config) => void; shared: 
       <h1 className="logo">BRAINROT<br />CHESS</h1>
       <p className="tag">Chess, but you decide how every piece moves. It's stupid. It's perfect.</p>
       {props.shared && <div className="banner">🫵 Someone sent you a cursed ruleset. Good luck.</div>}
+      <DailyCard onPlay={props.onDaily} />
 
       <section className="presets">
         {PRESETS.map((p) => (
@@ -162,8 +157,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
   const [history, setHistory] = useState<GameState[]>(() => [newGame(config.rules)]);
   const state = history[history.length - 1];
   const [selected, setSelected] = useState<number | null>(null);
-  const [caption, setCaption] = useState<{ text: string; id: number; big: boolean } | null>(null);
-  const [shake, setShake] = useState(0);
+  const fx = useMemeFx();
   const { copied, copy } = useCopy();
   const [confirmExit, setConfirmExit] = useState(false);
 
@@ -171,7 +165,6 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
   const moves = useMemo(() => (selected === null ? [] : legalMoves(state, selected)), [state, selected]);
   const over = status.kind !== 'playing';
   const humanTurn = config.mode === 'pvp' || state.turn === 'w';
-  const say = (text: string, big = false) => setCaption({ text, id: Math.random(), big });
 
   function play(move: Move) {
     let next = makeMove(state, move);
@@ -186,15 +179,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
     setHistory([...history, next]);
     setSelected(null);
 
-    const st = getStatus(next);
-    if (st.kind === 'checkmate') say(`${COLOR_NAME[st.winner]} wins. touch grass 🌱`, true);
-    else if (st.kind === 'stalemate') say('STALEMATE. nobody won. very sigma.', true);
-    else if (st.kind === 'draw') say(`DRAW — ${st.reason}`, true);
-    else if (rerolled) say(pick(CAPTIONS.chaos), true);
-    else if (move.promotion) say(pick(CAPTIONS.promo));
-    else if (move.captured) say(pick(CAPTIONS.capture));
-    else if (st.inCheck) say(pick(CAPTIONS.check));
-    if (move.captured) setShake((s) => s + 1);
+    fx.react(move, getStatus(next), rerolled);
   }
 
   // Bot plays black.
@@ -220,11 +205,9 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
     const n = config.mode === 'bot' && state.turn === 'w' ? 2 : 1;
     setHistory(history.slice(0, Math.max(1, history.length - n)));
     setSelected(null);
-    setCaption(null);
+    fx.clear();
   }
 
-  const checkSq =
-    status.kind === 'checkmate' || (status.kind === 'playing' && status.inCheck) ? kingSquare(state.board, state.turn) : -1;
   const plies = history.length - 1;
   const untilChaos = CHAOS_EVERY - (plies % CHAOS_EVERY);
 
@@ -255,36 +238,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
         </div>
       )}
       <div className="board-area">
-        <div className={`board ${shake ? (shake % 2 ? 'shake-a' : 'shake-b') : ''}`}>
-          {Array.from({ length: 64 }, (_, i) => {
-            const s = square(i % 8, 7 - Math.floor(i / 8));
-            const p = state.board[s];
-            const target = moves.find((m) => m.to === s);
-            const light = (fileOf(s) + rankOf(s)) % 2 === 1;
-            const last = state.lastMove && (state.lastMove.from === s || state.lastMove.to === s);
-            const cls = ['sq', light ? 'light' : 'dark', selected === s && 'sel', last && 'last', checkSq === s && 'check']
-              .filter(Boolean)
-              .join(' ');
-            return (
-              <button key={s} className={cls} onClick={() => onSquare(s)}>
-                {p && (
-                  <span className={`piece ${p.color}`}>
-                    {GLYPH[p.type]}
-                    {state.rules[p.type] !== p.type && <span className="badge">{GLYPH[state.rules[p.type]]}</span>}
-                  </span>
-                )}
-                {target && <span className={target.captured ? 'ring' : 'dot'} />}
-                {fileOf(s) === 0 && <span className="coord rank">{rankOf(s) + 1}</span>}
-                {rankOf(s) === 0 && <span className="coord file">{'abcdefgh'[fileOf(s)]}</span>}
-              </button>
-            );
-          })}
-          {caption && (
-            <div key={caption.id} className={`caption ${caption.big ? 'big' : ''}`}>
-              {caption.text}
-            </div>
-          )}
-        </div>
+        <Board state={state} status={status} selected={selected} targets={moves} onSquare={onSquare} caption={fx.caption} shake={fx.shake} />
       </div>
 
       <aside className="side">

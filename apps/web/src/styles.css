@@ -145,3 +145,23 @@ button:disabled { opacity: 0.4; cursor: default; }
 .shake-b { animation: shake-b 0.35s; }
 @keyframes wiggle { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-1deg); } }
 @media (prefers-reduced-motion: reduce) { .shake-a, .shake-b, .banner { animation: none; } }
+
+/* ---------------- daily challenge */
+.daily-card {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+  background: linear-gradient(135deg, #2a1650, #1d1330); border: 2px solid var(--accent); border-radius: 18px;
+  padding: 18px 20px; box-shadow: 5px 5px 0 var(--hot);
+}
+.daily-title { font-family: Impact, 'Arial Black', sans-serif; font-size: 26px; letter-spacing: 0.5px; color: var(--accent); }
+.daily-rules { font-family: 'Segoe UI Symbol', 'Apple Symbols', 'DejaVu Sans', serif; font-size: 24px; margin: 4px 0; }
+.daily-rules.big { font-size: 30px; background: var(--panel); border-radius: 12px; padding: 8px 14px; }
+.daily-meta { color: var(--muted); font-size: 14px; max-width: 460px; }
+.start.small { font-size: 20px; padding: 10px 20px; box-shadow: 4px 4px 0 var(--hot); }
+.loading { color: var(--muted); font-weight: 700; padding-top: 80px; }
+.daily-result { display: flex; flex-direction: column; gap: 12px; }
+.result-line { font-family: Impact, 'Arial Black', sans-serif; font-size: 28px; color: var(--accent); }
+.lb { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 12px; overflow: hidden; }
+.lb td { padding: 8px 12px; border-bottom: 1px solid #2e2148; }
+.lb tr:last-child td { border-bottom: 0; }
+.lb td:first-child { color: var(--muted); width: 2.5em; }
+.lb .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

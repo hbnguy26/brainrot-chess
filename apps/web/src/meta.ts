@@ -1,7 +1,10 @@
-import { CLASSIC_RULES, PIECE_TYPES, type PieceType, type Rules } from './engine/chess';
+import { CLASSIC_RULES, PIECE_TYPES, type Move, type PieceType, type Rules, type Status } from '@brainrot/engine';
+
+export { decodeRules, encodeRules, randomRules, sameRules } from '@brainrot/engine';
 
 export const GLYPH: Record<PieceType, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟︎' };
 export const NAME: Record<PieceType, string> = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+export const COLOR_NAME = { w: 'White', b: 'Black' } as const;
 
 const all = (m: PieceType): Rules => ({ p: m, n: m, b: m, r: m, q: m, k: m });
 
@@ -15,22 +18,9 @@ export const PRESETS: { name: string; rules: Rules }[] = [
   { name: '🐌 Pawn Gang', rules: { ...all('p'), k: 'k' } },
 ];
 
-export function randomRules(): Rules {
-  const r = {} as Rules;
-  for (const t of PIECE_TYPES) r[t] = PIECE_TYPES[Math.floor(Math.random() * 6)];
-  return r;
-}
-
-export const encodeRules = (r: Rules) => PIECE_TYPES.map((t) => r[t]).join('');
-
-export function decodeRules(s: string): Rules | null {
-  if (!/^[pnbrqk]{6}$/.test(s)) return null;
-  const r = {} as Rules;
-  PIECE_TYPES.forEach((t, i) => (r[t] = s[i] as PieceType));
-  return r;
-}
-
-export const sameRules = (a: Rules, b: Rules) => encodeRules(a) === encodeRules(b);
+/** "♟→♜ ♚→♞": only the pieces that move differently from classic chess. */
+export const cursedSummary = (r: Rules) =>
+  PIECE_TYPES.filter((t) => r[t] !== t).map((t) => `${GLYPH[t]}→${GLYPH[r[t]]}`).join(' ') || 'classic (??)';
 
 export const CAPTIONS = {
   capture: [
@@ -43,3 +33,15 @@ export const CAPTIONS = {
 };
 
 export const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+
+/** The meme caption for a move that just happened (null = say nothing). */
+export function captionFor(move: Move, status: Status, rerolled = false): { text: string; big: boolean } | null {
+  if (status.kind === 'checkmate') return { text: `${COLOR_NAME[status.winner]} wins. touch grass 🌱`, big: true };
+  if (status.kind === 'stalemate') return { text: 'STALEMATE. nobody won. very sigma.', big: true };
+  if (status.kind === 'draw') return { text: `DRAW — ${status.reason}`, big: true };
+  if (rerolled) return { text: pick(CAPTIONS.chaos), big: true };
+  if (move.promotion) return { text: pick(CAPTIONS.promo), big: false };
+  if (move.captured) return { text: pick(CAPTIONS.capture), big: false };
+  if (status.inCheck) return { text: pick(CAPTIONS.check), big: false };
+  return null;
+}

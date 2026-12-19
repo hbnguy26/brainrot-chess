@@ -7,3 +7,10 @@
 node_modules
 **/node_modules
 **/dist
+
+# ML: training data, runs, python env, Kaggle packages (not needed by the web build)
+ml/data
+ml/runs
+ml/.venv
+ml/kaggle/upload
+**/__pycache__

@@ -13,5 +13,5 @@
     "noEmit": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["packages/*/src", "packages/db/drizzle.config.ts", "apps/*/src", "apps/web/vite.config.ts"]
+  "include": ["packages/*/src", "ml/src", "packages/db/drizzle.config.ts", "apps/*/src", "apps/web/vite.config.ts"]
 }

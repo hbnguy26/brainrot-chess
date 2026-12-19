@@ -1,0 +1,318 @@
+# Brainrot Chess: project journal
+
+<!-- For Claude (any session): keep this file updated after every milestone, in the format described in
+     CLAUDE.md ("Project journal"). Real measured numbers only, with confidence intervals. -->
+
+A running record of what was built, why, what was measured and what went wrong.
+It is the source for interviews and recruiter conversations: every number here comes from a real run in this repo.
+
+Live: https://brainrot-chess.vercel.app
+
+---
+
+## 1. The project in one paragraph
+
+Brainrot Chess is chess where any piece can be told to move like any other piece (a pawn that moves like a queen,
+a king that moves like a knight). That gives 6⁶ = **46,656 possible rulesets**. On top of the game I built:
+a **Daily Challenge** for US players (one ruleset per day for everyone, a server-refereed game, a leaderboard and streaks),
+deployed on **Neon Postgres + Neon Functions + Vercel**; and an **AI** that plays any ruleset, including rulesets it
+never saw, built in three levels: rule-derived search, self-play tuning, and a neural network trained with an
+AlphaZero-style pipeline on a free Kaggle GPU.
+
+## 2. How it was built (say this plainly)
+
+I built it with **Claude Code (an AI coding agent) as the implementer**, and I was the person directing it.
+I chose the product (the game, the Daily Challenge, the reset rule, one AI for all rulesets) and the design options
+when there were real trade-offs, such as how to encode the rules for the network. I ran the cloud parts (Neon,
+Vercel, Kaggle training), read the results, and decided what to do next. The agent wrote the code and the tests
+and ran the local experiments.
+
+Be upfront about this in interviews. The skills it shows are real and current: specifying work for an AI agent,
+reviewing what it produced, setting up measurements so nothing is taken on faith, and making product and engineering
+calls. Being able to explain every decision below is what makes it your project.
+
+## 3. Timeline
+
+| Date | Milestone |
+|---|---|
+| 2026-12-06 | Playable prototype: rules engine, board UI, pass & play, greedy bot, shareable ruleset links |
+| 2026-12-06 | Daily Challenge on Neon Postgres: server-authoritative games, leaderboard, streaks |
+| 2026-12-06 | Deployed: API as a Neon Function (us-east-2), web on Vercel, nightly cron trigger |
+| 2026-12-06 | "Reset the game": first attempt is ranked, later ones are practice |
+| 2026-12-10 | AI levels 1 and 2: rule-derived alpha-beta, engine made ~36x faster, self-play tuner |
+| 2026-12-10 | Level 3 pipeline: encoding, ResNet, data generation, training, MCTS, arena, ONNX in the browser |
+| 2026-12-10 | 20,000 teacher games generated (1.88M positions, 54 min on 11 CPU cores) |
+| 2026-12-13 | v1 network trained on Kaggle T4 GPU (6 epochs) |
+| 2026-12-14 | v1 evaluated: generalizes to unseen rulesets; reached its teacher; needs self-play to go further |
+| 2026-12-15 | Self-play script hardened for unattended runs (time limit, per-batch failure isolation, incremental metadata) |
+| 2026-12-15 | Self-play generation 1, overnight: v1 played itself for 6.3 h at 300 MCTS sims/move: 1,136 games, 126k positions, 0 failed batches; v2 training package built |
+| 2026-12-15 | v2 trained on Kaggle (T4, 9 min) from v1 on the newest 500k positions (all 126k self-play + 374k imitation); ONNX parity max diff 4.3e-6 |
+| 2026-12-15 | Arena: v2 shows no measurable gain (vs Hard 8.0%, same as v1; vs v1 46.0%, CI 36.6–55.7%). v2 not adopted |
+| 2026-12-15 | Stronger teacher found: alpha-beta depth 4 (150k-node budget) beats Hard 80.0% (CI 71.1–86.7%); data generator hardened for overnight runs |
+| 2026-12-16 | Depth-4 teacher data, overnight (survived an editor restart and a reboot by resuming into new directories): 591k positions, 0 failed games; v3 package built from a consistent snapshot while generation kept running |
+| 2026-12-16 | v3 trained on Kaggle (T4, 8 epochs) from v1 on 591k depth-4 teacher positions; arena: no measurable gain over v1 (100 sims 4.5%, 400 sims 19.0% vs Hard). Not adopted |
+| 2026-12-16 | Hybrid MCTS (v3 network + short alpha-beta at the leaves, no retraining), tuned on training rulesets: 6.0% → 19.0% vs Hard at 100 sims, 38.5% (CI 29.6–48.3%) at 400 sims. First real gain for the neural AI; still below Hard |
+| 2026-12-16 | Profiled hybrid MCTS: 75% of its time is the alpha-beta leaf search. Engine speed-up #2 (precomputed square tables, allocation-free evaluation, cached piece values): 9.0 → 7.5 µs/node, outputs byte-identical to before on 550 positions at Medium and Hard settings |
+| 2026-12-16 | Faster hybrid (opt-in for the AI only: shared transposition table, check-only horizon, material-only leaf eval, batched network calls): 2.2x faster per move; at 400 sims same strength on training rulesets (37.5% vs 38.5%) |
+| 2026-12-16 | Fast hybrid at 800 sims vs Hard (training rulesets): 43.5% (CI 34.2–53.3%, n=100), up from 37.5% at 400 sims but not significant; still not above Hard |
+| 2026-12-16 | Fast hybrid with a deeper leaf search (400 sims, depth-3 leaves) vs Hard (training rulesets): 36.5% (CI 27.7–46.3%, n=100), no better than depth-2 leaves and 2x slower. Conclusion: more simulations helped a little, deeper leaves did not; the hybrid stays below Hard |
+| 2026-12-16 | Ablation of the hybrid (which parts of the network help?): without the network's policy 9.0%, without its value 37.0%, without both 14.5%, vs 37.5% with both. The policy carries all the gain; the value head adds nothing measurable |
+| 2026-12-16 | Started v4: new training-data format (brainrot-v2) with the teacher's score per position and soft policy over every move within 1 point of the best; overnight depth-4 generation in this format (Medium/Hard outputs unchanged on the 550-position check) |
+| 2026-12-17 | Data generation moved partly to Kaggle's free CPUs (owner looked up the limits: 12 h per run, 5 background CPU runs at once, no weekly CPU quota): the engine and generator ship as a 39 KB package and a notebook, so up to 20 extra cores make data while the laptop is off |
+| 2026-12-17 | v4 package built (362k brainrot-v2 positions, init from v1). A pre-upload test run caught a local training bug (PyTorch's MPS backend on the Mac's AMD GPU trained the network backwards); fixed by defaulting to CUDA or CPU |
+| 2026-12-17 | v4 trained on Kaggle (T4, 8 epochs from v1, 362k brainrot-v2 positions, temperature 0.3, value mix 0.75): validation policy 3.07 → 2.88 over 8 epochs, top-1 28.7%, train/validation gap 0.20 (v3: 0.44); browser runtime matches PyTorch (max diff 6.7e-6) |
+| 2026-12-17 | Arena: v4 in the hybrid (400 sims, training rulesets) vs Hard 34.0% (CI 25.5–43.7%, n=100), vs v3's 37.5% in the same setup: no measurable gain. The richer targets trained cleanly but did not make a stronger player; not adopted |
+| 2026-12-17 | Phase 0 of the plan to beat Hard: new **Expert** level (depth-4 alpha-beta, 150k nodes) in the web app, all bots moved to a Web Worker with a 3 s cap. Whole ladder measured on held-out rulesets: Medium beats Easy 99.0%, Hard beats Medium 73.0%, Expert beats Hard 80.0%; every step significant. Medium/Hard outputs unchanged (550-position check), so Daily Challenge replays are safe |
+
+## 4. Architecture
+
+```
+packages/engine     Pure TypeScript rules engine. The same code runs in the browser, on the server
+                    and in the training scripts, so the rules exist in exactly one place.
+                    Also: alpha-beta search, MCTS, the network's input encoding.
+packages/contracts  zod schemas shared by API and web (one source of truth for request shapes)
+packages/db         Drizzle schema + SQL migrations for Neon Postgres
+apps/server         Hono API: Daily Challenge referee, leaderboard, stats; deployed as a Neon Function
+apps/web            React 19 + Vite. Calls /api on the same origin (Vercel rewrites to the Function)
+ml/                 Self-play data, PyTorch training, Kaggle notebook, arena (evaluation)
+```
+
+```
+Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (Hono) ──► Neon Postgres (us-east-2)
+                                                     ▲
+                                Neon cron trigger ───┘ 05:15 UTC: create upcoming challenges, compute stats
+```
+
+## 5. Key decisions and why
+
+**Product**
+- **Daily Challenge day boundary at midnight New York time.** The audience is American players.
+- **Only the first game of the day is ranked; resets are practice.** Resetting an unfinished ranked game records a
+  loss, otherwise "reset until lucky" would break the leaderboard. Practice is capped at 20 attempts a day.
+- **Rulesets live in the URL** (`#r-nnbrqk`), so any ruleset can be shared as a link without a backend.
+
+**Backend**
+- **The server is the referee.** Every move locks the game row (`SELECT … FOR UPDATE`), replays the move log with
+  the shared engine, validates the move, plays the bot's reply and stores both in one transaction. The client is
+  never trusted. A refresh resumes the game; it never grants a retry.
+- **The bot is deterministic** (seeded PRNG keyed by game id and ply), so any game can be replayed and audited.
+- **Invariants enforced by the database**, not only by code: primary keys and check constraints (one ranked entry
+  per player per day, attempt numbers 1–20). Reset is idempotent: a double click can't create two games.
+- **Statistics that don't lie with small numbers**: win rates shown with a Wilson confidence interval.
+- **Migrations tested on a throwaway Neon branch** before production.
+
+**AI**
+- **Never train one bot per ruleset.** With 46,656 rulesets that can't scale. Every AI level reads the rules as
+  input and plays any ruleset.
+- **Level 1 derives piece values from the rules**: a movement's value comes from how many squares it reaches on an
+  empty board, so a pawn that moves like a queen is automatically valued like a queen.
+- **Held-out rulesets.** About 10% of all rulesets (chosen by a hash of the ruleset code) are never used for
+  tuning or training, only for evaluation. This is the train/test split of this project.
+- **Ship only what is statistically better.** The tuner and the arena report 95% confidence intervals, and the
+  tuner refuses to ship weights unless the lower bound beats the old ones.
+- **Network input: the rules painted on each square** (my choice of three options). Besides "which piece is here",
+  the network sees "how the piece on this square moves today". The alternative, a separate ruleset vector, would
+  force the network to learn the link between rules and pieces by itself.
+- **Rules in one language.** Self-play and evaluation run the TypeScript engine; Python only trains. A second
+  implementation of the rules in Python would drift.
+- **Training cost ≠ serving cost.** Training runs once on a free Kaggle GPU. The model (1.9 MB, 463k parameters)
+  runs in the player's browser with onnxruntime-web, so serving costs nothing however many people play.
+- **Parity check between PyTorch and the browser runtime** on every export (max difference 2.4e-7 to 6.9e-6),
+  so a layout mistake can't silently ruin the model.
+- **Ship a stronger search level before the AI is ready** (owner's decision). Four network versions did not beat
+  Hard, while depth-4 alpha-beta beat it 80% of the time. Players get a harder level now; the neural AI stays hidden
+  until it beats Hard on held-out rulesets.
+- **Teach the value head from the teacher's score, not the game result** (owner approved, after the ablation).
+  A game result is one label for ~100 positions, and many games end by a move cap; the ablation showed the value
+  head learned nothing useful from it. The new data format (brainrot-v2) stores, for every position, the depth-4
+  teacher's own score and how far each good move scored below the best (soft policy). Old data still loads, so
+  the trainer can mix both and decide the blend at training time.
+
+## 6. Results (all measured)
+
+**Engine performance.** Alpha-beta started at 675 ms per move (depth 2), too slow to play or to generate data.
+Profiling showed most time was not chess logic but closures created on every call, plus full-board scans.
+Three fixes (attack detection that looks outward from the target square, trying moves in place instead of
+copying the board, hoisting the helpers) brought it to **18 ms per move, about 36x faster**. Parity tests compare
+the fast code with the original on more than 100,000 positions.
+
+**Difficulty ladder** (each level vs the one below, 50 held-out rulesets × 2 colours, the exact code players meet):
+
+| Match | Win / draw / loss | Score | 95% CI | ≈ Elo gap |
+|---|---|---|---|---|
+| Medium vs Easy | 99 / 0 / 1 | 99.0% | 94.6–99.8% | +800 (capped: near-certain) |
+| Hard vs Medium | 65 / 16 / 19 | 73.0% | 63.6–80.7% | +173 |
+| Expert vs Hard | 72 / 16 / 12 | 80.0% | 71.1–86.7% | +241 |
+
+Every step is a significant improvement. Expert costs ~0.5 s per move on one laptop core (Hard ~0.08 s); the web
+app runs it in a Web Worker with a 3-second safety cap for slow phones.
+
+**Level 2 tuning** (SPSA, 150 iterations × 22 games, validated with 400 games on 200 held-out rulesets):
+tuned vs hand-picked weights **52.5% (95% CI 47.6–57.3%)**. Not significant, so it was not shipped, and Hard is
+stronger only because it searches deeper. This is a deliberate "no": a lucky +2.5% would have been easy to ship.
+
+**Level 3, v1** (imitates the level-1 bot; 1.88M positions; Kaggle T4, 6 epochs):
+
+| | Result |
+|---|---|
+| Validation policy loss | 8.3 (random) → **2.21** |
+| Picks the teacher's exact move (of ~4,096) | **42.8%** |
+| v1 (100 sims) vs Hard, **held-out** rulesets | 8.0% (CI 4.1–15.0%) |
+| v1 (100 sims) vs Hard, training rulesets | 10.0% (CI 5.5–17.4%) |
+| v1 (400 sims) vs Hard, held-out | 17.5% (CI 11.3–26.1%) |
+| Teacher (the bot v1 imitated) vs Hard, held-out | 21.0% (CI 14.2–30.0%) |
+
+What it means:
+1. **It generalizes.** Unseen rulesets score the same as training rulesets, so the encoding works.
+2. **Its intuition is useful.** 4x more search doubles the score.
+3. **It has caught up with its teacher**, so imitation is done. Beating Hard needs self-play.
+
+**Self-play generation 1** (overnight, unattended): 1,136 games, 126,422 positions, 179 games/hour on 11 cores,
+no failed batches. Policy targets are MCTS visit distributions (15 moves per position on average; the top
+move gets 48% of the visits), richer than the single teacher move used for v1. 54% of games still end at the
+move cap and are scored by material.
+
+v2 training (Kaggle T4, 6 epochs, 9 min, initialised from v1, LR 1e-3, newest 500k positions = all 126k self-play + 374k imitation): val policy 2.142, value 0.264, top-1 47.1%. These are **not comparable** to v1's 42.8%: the validation set is different (25% self-play) and most of it is imitation data v1 had already trained on. Whether v2 is stronger is decided only by the arena.
+
+Arena for v2 (100 sims, 50 held-out rulesets × 2 colours, same openings as v1's arena):
+
+| Match | Win / draw / loss | Score | 95% CI |
+|---|---|---|---|
+| v2 vs Hard | 6 / 4 / 90 | 8.0% | 4.1–15.0% |
+| v1 vs Hard (for comparison) | 4 / 8 / 88 | 8.0% | 4.1–15.0% |
+| v2 vs v1 | 29 / 34 / 37 | 46.0% | 36.6–55.7% |
+
+**No measurable improvement**: v2 equals v1 against Hard, and the head-to-head interval includes 50%. v2 is not
+adopted. Likely causes, not yet tested: self-play was only 25% of v2's training mix, so the imitation data pulled
+it back toward the teacher; 1,136 games is very little for 46,656 rulesets; and over half the self-play games were
+scored by material, so value labels are noisy (55% of v2-vs-v1 games were also decided by material).
+
+What this taught: imitation learning caps the network at its teacher's level, and one small self-play generation on
+a laptop is not enough to break that cap. The next plan is a stronger teacher (a deeper alpha-beta search than Hard)
+for imitation data, then self-play from that stronger start.
+
+**Stronger teacher candidate** (measured before spending a night on data). Cost of a full depth-4 search, 67 sampled
+positions: median 55k nodes / 0.56 s, 90th percentile 386k nodes / 4.4 s, so the teacher is capped at 150k nodes
+(about three quarters of moves finish depth 4; the rest use depth 3, the same budget mechanism Hard uses).
+
+| Match (50 held-out rulesets × 2) | Win / draw / loss | Score | 95% CI |
+|---|---|---|---|
+| Alpha-beta depth 4, 150k nodes vs Hard | 72 / 16 / 12 | **80.0%** | 71.1–86.7% |
+| Old teacher (depth 2, 4k nodes) vs Hard | 15 / 12 / 73 | 21.0% | 14.2–30.0% |
+
+The new teacher is clearly stronger than Hard, so imitating it is worth the compute. It is about 25x slower than the
+old teacher: a smoke run made 11 games in 117 s on 11 workers (≈340 games/hour, ≈92 positions per game).
+
+**v3: imitating the depth-4 teacher.** Data: 591,230 positions from about 6,000 teacher games, generated overnight on
+the laptop. Kaggle T4, 8 epochs, initialised from v1, LR 1e-3, no old-teacher data. Validation: policy 2.49, top-1
+35.2% (the deeper teacher is harder to predict; not comparable to v1's 42.8%). Train policy 2.05 vs validation 2.49,
+a much wider gap than v1's (2.00 vs 2.21), and validation stopped improving after epoch 6: the network is starting to
+memorize, a sign of too little data for this teacher.
+
+| vs Hard (50 held-out rulesets × 2) | Win / draw / loss | Score | 95% CI |
+|---|---|---|---|
+| v1, 100 sims | 4 / 8 / 88 | 8.0% | 4.1–15.0% |
+| v3, 100 sims | 3 / 3 / 94 | 4.5% | 1.9–10.5% |
+| v1, 400 sims | – | 17.5% | 11.3–26.1% |
+| v3, 400 sims | 13 / 12 / 75 | 19.0% | 12.5–27.8% |
+| Depth-4 teacher itself | 72 / 16 / 12 | 80.0% | 71.1–86.7% |
+
+**No measurable gain**: all intervals overlap v1's. A much stronger teacher did not make a stronger network. Three
+attempts (imitation of a weak teacher, one self-play generation, imitation of a strong teacher) all land at the same
+level, which points at the approach rather than the data: a small network plus a few hundred MCTS simulations misses
+tactics that alpha-beta with quiescence search sees, and AlphaZero-style training needs orders of magnitude more games
+than a laptop can produce. Candidate next directions: ship the depth-4 search as a playable "Expert" level now, and
+use the collected data to learn an evaluation function *inside* alpha-beta (the NNUE idea Stockfish adopted), which
+keeps alpha-beta's tactical sharpness.
+
+**Hybrid MCTS (v3 network + short alpha-beta at the leaves).** No retraining: the leaf value blends the network's
+value with a depth-2 alpha-beta score. Tuned on training rulesets only (held-out rulesets untouched).
+
+| vs Hard (50 training rulesets × 2) | Win / draw / loss | Score | 95% CI |
+|---|---|---|---|
+| network only, 100 sims | – | 6.0% | – |
+| hybrid, 400 sims | 22 / 31 / 47 | 37.5% | 28.6–47.3% |
+| hybrid, 800 sims | 31 / 25 / 44 | 43.5% | 34.2–53.3% |
+| hybrid, 400 sims, depth-3 leaves | 22 / 29 / 49 | 36.5% | 27.7–46.3% |
+
+More simulations helped a little (not significant); deeper leaves did not. Still below Hard.
+
+**Ablation: which part of the network helps?** Same hybrid (400 sims), removing one part at a time:
+
+| Removed | Win / draw / loss | Score | 95% CI |
+|---|---|---|---|
+| nothing (baseline) | 22 / 31 / 47 | 37.5% | 28.6–47.3% |
+| network policy (uniform priors) | 3 / 12 / 85 | 9.0% | 4.8–16.2% |
+| network value (alpha-beta only at leaves) | 19 / 36 / 45 | 37.0% | 28.2–46.8% |
+| both (no network at all) | 4 / 21 / 75 | 14.5% | 8.9–22.7% |
+
+The network's **policy** is what makes the hybrid work: without it the score falls from 37.5% to 9.0%
+(non-overlapping intervals). Its **value** head adds nothing measurable (37.0% vs 37.5%). This explains why
+v2 and v3 did not improve: the value head learns from game results only, one noisy label per ~100 positions.
+Next: train value on the teacher's per-position search score and policy on the teacher's scores for all moves.
+
+## 7. Problems I hit and how they were solved
+
+| Problem | What happened | Fix |
+|---|---|---|
+| Bot too slow | 675 ms/move | Profiled; hot-path rewrite with parity tests (~36x) |
+| PyTorch on an Intel Mac | No wheels for Python 3.13 / x86_64 after torch 2.2 | Separate Python 3.12 venv with torch 2.2.2; real training on Kaggle |
+| onnxruntime-node | Dropped Intel Mac binaries | Used onnxruntime-web (WebAssembly) in Node too: the same runtime players use |
+| Kaggle's newer PyTorch | Checkpoint loading and ONNX export defaults changed | Code works on both old and new versions |
+| Self-play gen 1 gave no gain | v2 = v1 vs Hard (8.0% both) and 46.0% head-to-head (CI 36.6–55.7%) | Not shipped; diagnosed likely causes (25% self-play mix, too few games, noisy labels); next: stronger teacher |
+| Overnight job killed mid-run | The depth-4 data job ran as a child of the editor session and died with it at 23:00 (SIGTERM), after 1,816 games | Checkpointed data was intact (182,373 whole records); the rest was resumed into a second directory as a detached process (own session), so closing the editor no longer stops it |
+| Local training got worse at every step | A short test run on the laptop before uploading v4: the network's move predictions on unseen positions got worse with each step, even at a tiny learning rate, while an identical hand-written loop improved them | Bisected one difference at a time (data window, shuffling, gradient clipping, LR schedule, batch sampling), all ruled out; the last difference was the device: train.py picked Apple's MPS backend (AMD Radeon Pro 5300M, PyTorch 2.2.2). Same run on CPU: policy loss 3.61 → 3.13 instead of → 4.35. Auto device is now CUDA or CPU; MPS only on request. Kaggle runs (v1–v3, CUDA) were never affected |
+| Long games | ~43% of games hit the 160-ply cap and were scored by material | Documented as a source of noisy labels; a target for future work |
+| Postgres SSL warning | `sslmode=require` deprecation | Normalized to `verify-full` everywhere |
+| Background jobs and npm | Flags were swallowed by npm | Script wrappers forward arguments with `--` |
+
+## 8. Interview stories (STAR)
+
+**"Tell me about a performance problem."** The search bot took 675 ms a move, which blocked both play and data
+generation. I profiled instead of guessing: 60% of the time was function allocation, not chess. Three targeted
+changes made it 36x faster, and parity tests over 100k positions proved the behaviour didn't change.
+
+**"Tell me about a time you decided not to ship."** Self-play tuning produced weights that won 52.5% of 400 games.
+The 95% interval included 50%, so I kept the old weights. I'd rather report "no significant gain" than ship noise.
+
+**"How do you know your model works?"** I held out 10% of rulesets from the start and never trained on them. The
+network scores the same on unseen and seen rulesets, so it generalizes, and I can tell "weak" apart from "memorized".
+
+**"Tell me about a time you debugged an ML model."** Three training runs gave no gain, and more data didn't help.
+Instead of a fourth run, I ran an ablation: remove the network's policy, then its value, then both, each measured over
+100 games with confidence intervals. Removing the policy dropped the score from 37.5% to 9.0%; removing the value
+changed nothing. So the value head was dead weight, which pointed to its noisy training signal as the next thing to fix.
+
+**"Tell me about a bug that was hard to find."** Before spending GPU hours on a new model, I ran a tiny training
+job on the laptop, and the network got worse with every step. Same code, same data, a hand-written loop improved
+it. I changed one difference at a time (data window, shuffling, clipping, learning-rate schedule, batch sampling)
+and each test ruled one out, until the only one left was the device: PyTorch was silently using the Mac's AMD
+GPU through Apple's MPS backend, and training there was broken. On CPU the same run improved the model. The cloud
+runs had always used NVIDIA GPUs, so past results stood; the fix was to stop auto-selecting MPS.
+
+**"Tell me about a design trade-off."** The network has to know the rules. I chose to paint each piece's movement
+onto its square rather than pass a separate ruleset vector, so the network sees the rule exactly where it applies.
+
+**"How do you think about cost?"** Training is one-time on a free GPU; inference runs client-side in WebAssembly,
+so serving cost doesn't grow with users. I measured on the laptop first (training would take ~3.9 h on CPU) and
+moved only the GPU-heavy step to Kaggle.
+
+**"How do you keep a multiplayer leaderboard honest?"** The server replays every game from its move log with the
+same engine the client uses, under a row lock, and the database enforces one ranked entry per player per day.
+
+## 9. Honest limitations
+
+- The neural AI does not beat Hard. Network alone: 19.0% at 400 sims (v3); hybrid with alpha-beta leaves: 43.5% at 800 sims (training rulesets, not significant vs 50%). Three training attempts (v1 imitation, v2 self-play, v3 imitation of a 4x deeper teacher) are statistically level.
+- The network's value head adds nothing measurable (ablation); only its policy helps.
+- v4 (trained on the teacher's per-position score and soft policy) is no stronger than v3 in the hybrid (34.0% vs 37.5%, intervals overlap). Four training attempts now land at the same level.
+- Level-2 tuning did not produce a significant improvement.
+- Many games are decided by material at a move cap, which makes training labels noisy.
+- The AI level in the browser has not been tested in a real browser yet (no model shipped).
+- Training/validation split is by position, not by game, so validation loss is slightly optimistic; the arena on
+  held-out rulesets is the real measure.
+
+## 10. How to keep this up to date
+
+After every milestone: add a row to the timeline, record results with confidence intervals in section 6, and
+add problems to section 7. Details of the ML pipeline live in [ml/README.md](../ml/README.md); database design
+lives in [database-plan.md](database-plan.md).

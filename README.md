@@ -11,12 +11,14 @@ Chess, but you decide how every piece moves. Pawns that jump like knights. A kin
 - **Presets** (Horse Pawns, Everyone is a Queen, Upside Down, …) and a 🎲 full-random button.
 - **Chaos mode**: the rules re-roll every 3 moves.
 - **Share links**: the ruleset is encoded in the URL hash (`#r-nnbrqk-chaos`).
-- **Pass & play** or **vs Bot**.
+- **Pass & play** or **vs Bot**: Easy, Medium (alpha-beta, piece values derived from the rules), Hard (deeper search), Expert (4-ply search, runs in a Web Worker) and, once a model is shipped, **AI**: a neural network that reads the rules from the board and plays rulesets it never saw. See [ml/README.md](ml/README.md).
 
 ## Architecture
 
 ```
 packages/engine     Rules engine: pure, deterministic, seeded bot. Runs in the browser AND on the server.
+                    Also the AI's search (alpha-beta, MCTS) and its input encoding.
+ml/                 AI training pipeline: self-play data, PyTorch training, Kaggle notebook, arena.
 packages/contracts  API request schemas (Zod) and response types shared by web and server.
 packages/db         Drizzle schema + SQL migrations (Postgres / Neon).
 apps/web            React + Vite client.

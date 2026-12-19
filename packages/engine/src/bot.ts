@@ -1,5 +1,7 @@
 import { type GameState, type Move, type PieceType, getStatus, inCheck, isAttacked, legalMoves, makeMove } from './chess';
 import type { Rng } from './rng';
+import { DEFAULT_PARAMS, search } from './search';
+import { TUNED_PARAMS } from './tuned-params';
 
 // A piece is worth what it can DO, so value comes from its movement, not its name.
 const MOVEMENT_VALUE: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 2 };
@@ -32,4 +34,31 @@ export function pickBotMove(state: GameState, rng: Rng = Math.random): Move | nu
     }
   }
   return best;
+}
+
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
+export const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard', 'expert'];
+
+export interface BotOptions {
+  /** stop searching after this long (ms) even if the node budget isn't used up; for slow devices */
+  timeLimitMs?: number;
+}
+
+/**
+ * easy:   the greedy 1-ply bot above, and 1 move in 3 is random
+ * medium: level 1 — alpha-beta 2 plies, piece values derived from the rules, hand-picked weights
+ * hard:   level 2 — alpha-beta up to 3 plies with weights tuned by self-play on random rulesets
+ * expert: alpha-beta up to 4 plies, 150,000 nodes (the depth-4 teacher: beats hard 80% in the arena)
+ * (The neural "AI" level lives outside the engine: it needs a model file, see mcts.ts.)
+ */
+export function botMove(state: GameState, difficulty: Difficulty, rng: Rng = Math.random, opts: BotOptions = {}): Move | null {
+  if (difficulty === 'easy') {
+    const moves = legalMoves(state);
+    if (moves.length && rng() < 1 / 3) return moves[Math.floor(rng() * moves.length)];
+    return pickBotMove(state, rng);
+  }
+  if (difficulty === 'medium') return search(state, { depth: 2, params: DEFAULT_PARAMS, nodeBudget: 8_000, rng }).move;
+  if (difficulty === 'hard') return search(state, { depth: 3, params: TUNED_PARAMS, nodeBudget: 30_000, rng }).move;
+  const deadline = opts.timeLimitMs === undefined ? undefined : Date.now() + opts.timeLimitMs;
+  return search(state, { depth: 4, params: TUNED_PARAMS, nodeBudget: 150_000, rng, deadline }).move;
 }

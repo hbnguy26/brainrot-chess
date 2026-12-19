@@ -1,0 +1,5 @@
+# Local (Intel Mac): torch 2.2.2 is the last build for x86_64 macOS, needs Python <= 3.12 and numpy < 2.
+# Kaggle/Colab already have a newer torch; just `pip install onnx` there.
+torch>=2.2
+numpy
+onnx

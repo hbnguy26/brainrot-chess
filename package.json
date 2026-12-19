@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "ml"
   ],
   "scripts": {
     "dev": "concurrently -k -n server,web -c magenta,green \"npm run dev -w @brainrot/server\" \"npm run dev -w @brainrot/web\"",
@@ -18,7 +19,12 @@
     "db:migrate": "npm run migrate -w @brainrot/db",
     "db:studio": "npm run studio -w @brainrot/db",
     "db:check": "npm run check -w @brainrot/server",
-    "job:daily": "npm run job:daily -w @brainrot/server"
+    "job:daily": "npm run job:daily -w @brainrot/server",
+    "ml:tune": "npm run tune -w @brainrot/ml --",
+    "ml:bootstrap": "npm run bootstrap -w @brainrot/ml --",
+    "ml:selfplay": "npm run selfplay -w @brainrot/ml --",
+    "ml:arena": "npm run arena -w @brainrot/ml --",
+    "ml:check": "npm run check -w @brainrot/ml --"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",

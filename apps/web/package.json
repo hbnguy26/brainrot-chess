@@ -11,6 +11,7 @@
   "dependencies": {
     "@brainrot/contracts": "*",
     "@brainrot/engine": "*",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

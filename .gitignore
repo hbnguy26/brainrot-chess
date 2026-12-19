@@ -7,3 +7,11 @@ dist
 .data
 .neon
 .vercel
+
+# ML: training data, checkpoints, python env
+ml/data
+ml/runs
+ml/.venv
+__pycache__
+ml/kaggle/upload
+*.tsbuildinfo

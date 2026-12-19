@@ -4,3 +4,8 @@ export * from './rng';
 export * from './rules';
 export * from './replay';
 export * from './daily';
+export * from './search';
+export * from './tuned-params';
+export * from './split';
+export * from './encode';
+export * from './mcts';

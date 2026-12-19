@@ -1,19 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   type GameState, type Move, type PieceType, type Rules,
-  CLASSIC_RULES, PIECE_TYPES, getStatus, inCheck, legalMoves, makeMove, newGame, other, pickBotMove,
+  CLASSIC_RULES, type Difficulty, PIECE_TYPES, getStatus, inCheck, legalMoves, makeMove, newGame, other,
 } from '@brainrot/engine';
 import { Board, useMemeFx } from './Board';
 import { DailyCard, DailyGame } from './Daily';
 import { COLOR_NAME, GLYPH, NAME, PRESETS, decodeRules, encodeRules, randomRules, sameRules } from './meta';
 import { useCopy } from './util';
+import { botMoveAsync, cancelBotMove } from './bot-client';
 
 type Mode = 'pvp' | 'bot';
+type Level = Difficulty | 'ai';
 interface Config {
   rules: Rules;
   chaos: boolean;
   mode: Mode;
+  level: Level;
 }
+
+const LEVELS: { id: Level; label: string; hint: string }[] = [
+  { id: 'easy', label: '🍼 Easy', hint: 'Grabs stuff, blunders a lot' },
+  { id: 'medium', label: '🧠 Medium', hint: 'Looks 2 moves ahead' },
+  { id: 'hard', label: '🔥 Hard', hint: 'Looks 3 moves ahead, never hangs pieces' },
+  { id: 'expert', label: '💀 Expert', hint: 'Looks 4 moves ahead, wins 7 games in 10 against Hard' },
+  { id: 'ai', label: '🤖 AI', hint: 'Neural network trained on thousands of rulesets' },
+];
 
 const CHAOS_EVERY = 6; // plies = 3 full moves
 
@@ -21,7 +32,7 @@ const CHAOS_EVERY = 6; // plies = 3 full moves
 function readUrl(): { config: Config; shared: boolean } {
   const m = /^#r-([pnbrqk]{6})(-chaos)?$/.exec(location.hash);
   const rules = m ? decodeRules(m[1]) : null;
-  return { config: { rules: rules ?? CLASSIC_RULES, chaos: !!m?.[2], mode: 'pvp' }, shared: !!rules };
+  return { config: { rules: rules ?? CLASSIC_RULES, chaos: !!m?.[2], mode: 'pvp', level: 'medium' }, shared: !!rules };
 }
 
 function shareUrl(config: Config) {
@@ -62,6 +73,28 @@ export default function App() {
 }
 
 /* ---------------------------------------------------------------- setup */
+
+function LevelPicker(props: { level: Level; setLevel: (l: Level) => void }) {
+  // The AI level appears only once a trained model has been shipped with the site.
+  const [aiReady, setAiReady] = useState(false);
+  useEffect(() => {
+    import('./ai').then((ai) => ai.modelAvailable()).then(setAiReady, () => setAiReady(false));
+  }, []);
+  const levels = LEVELS.filter((l) => l.id !== 'ai' || aiReady);
+  const current = levels.find((l) => l.id === props.level) ?? levels[1];
+  return (
+    <div className="level">
+      <div className="seg">
+        {levels.map((l) => (
+          <button key={l.id} className={current.id === l.id ? 'on' : ''} onClick={() => props.setLevel(l.id)}>
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <p className="fine">{current.hint}</p>
+    </div>
+  );
+}
 
 function Setup(props: {
   config: Config;
@@ -125,6 +158,7 @@ function Setup(props: {
             🤖 vs Bot
           </button>
         </div>
+        {config.mode === 'bot' && <LevelPicker level={config.level} setLevel={(level) => setConfig({ ...config, level })} />}
         <label className="toggle">
           <input type="checkbox" checked={config.chaos} onChange={(e) => setConfig({ ...config, chaos: e.target.checked })} />
           🌀 Chaos mode: rules re-roll every 3 moves
@@ -182,14 +216,32 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
     fx.react(move, getStatus(next), rerolled);
   }
 
-  // Bot plays black.
+  // Bot plays black. The AI level is async (it runs a neural network); a stale answer
+  // (you pressed Undo or Rematch while it was thinking) is thrown away.
+  const [thinking, setThinking] = useState(false);
+  const [botError, setBotError] = useState<string | null>(null);
   useEffect(() => {
     if (config.mode !== 'bot' || state.turn !== 'b' || over) return;
-    const t = setTimeout(() => {
-      const m = pickBotMove(state);
-      if (m) play(m);
-    }, 550);
-    return () => clearTimeout(t);
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setThinking(true);
+      try {
+        const m = config.level === 'ai'
+          ? await import('./ai').then((ai) => ai.aiMove(state))
+          : await botMoveAsync(state, config.level);
+        if (m && !cancelled) play(m);
+      } catch {
+        if (!cancelled) setBotError("The AI couldn't load. Check your connection, or pick another level.");
+      } finally {
+        if (!cancelled) setThinking(false);
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+      cancelBotMove();
+      setThinking(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
@@ -215,6 +267,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
   if (status.kind === 'checkmate') statusText = `Checkmate — ${COLOR_NAME[status.winner]} wins`;
   else if (status.kind === 'stalemate') statusText = 'Stalemate';
   else if (status.kind === 'draw') statusText = `Draw — ${status.reason}`;
+  else if (thinking) statusText = `🤔 Bot (${LEVELS.find((l) => l.id === config.level)!.label}) is thinking…`;
   else statusText = `${COLOR_NAME[state.turn]} to move${status.inCheck ? ' · CHECK' : ''}`;
 
   // Built-in dialog: window.confirm is blocked inside sandboxed frames.
@@ -244,6 +297,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
       <aside className="side">
         <h2 className="logo small">BRAINROT CHESS</h2>
         <div className={`status ${over ? 'over' : ''}`}>{statusText}</div>
+        {botError && <div className="chaos-meter">⚠️ {botError}</div>}
         {config.chaos && !over && <div className="chaos-meter">🌀 rules re-roll in {untilChaos} ply</div>}
 
         <ul className="sheet">

@@ -1,0 +1,17 @@
+{
+  "name": "@brainrot/ml",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "tune": "tsx src/tune.ts",
+    "bootstrap": "tsx src/bootstrap.ts",
+    "selfplay": "tsx src/selfplay.ts",
+    "arena": "tsx src/arena.ts",
+    "check": "tsx src/check-model.ts"
+  },
+  "dependencies": {
+    "@brainrot/engine": "*",
+    "onnxruntime-web": "^1.31.1"
+  }
+}

@@ -9,16 +9,20 @@ export const COLOR_NAME = { w: 'White', b: 'Black' } as const;
 const all = (m: PieceType): Rules => ({ p: m, n: m, b: m, r: m, q: m, k: m });
 
 export const PRESETS: { name: string; rules: Rules }[] = [
-  { name: '😴 Classic (boring)', rules: CLASSIC_RULES },
-  { name: '🐴 Horse Pawns', rules: { ...CLASSIC_RULES, p: 'n' } },
-  { name: '👑 Everyone is a Queen', rules: all('q') },
-  { name: '🏇 Horse Kingdom', rules: all('n') },
-  { name: '🙃 Upside Down', rules: { p: 'q', q: 'p', n: 'b', b: 'n', r: 'k', k: 'r' } },
-  { name: '🚀 Speedrun Pawns', rules: { ...CLASSIC_RULES, p: 'r' } },
-  { name: '🐌 Pawn Gang', rules: { ...all('p'), k: 'k' } },
+  { name: 'Classic (boring)', rules: CLASSIC_RULES },
+  { name: 'Horse Pawns', rules: { ...CLASSIC_RULES, p: 'n' } },
+  { name: 'Everyone is a Queen', rules: all('q') },
+  { name: 'Horse Kingdom', rules: all('n') },
+  { name: 'Upside Down', rules: { p: 'q', q: 'p', n: 'b', b: 'n', r: 'k', k: 'r' } },
+  { name: 'Speedrun Pawns', rules: { ...CLASSIC_RULES, p: 'r' } },
+  { name: 'Pawn Gang', rules: { ...all('p'), k: 'k' } },
 ];
 
-/** "♟→♜ ♚→♞": only the pieces that move differently from classic chess. */
+/** The pieces that move differently from classic chess, e.g. [['p', 'r'], ['k', 'n']]. */
+export const cursedPairs = (r: Rules): [PieceType, PieceType][] =>
+  PIECE_TYPES.filter((t) => r[t] !== t).map((t) => [t, r[t]]);
+
+/** "♟→♜ ♚→♞": compact form for share text. */
 export const cursedSummary = (r: Rules) =>
   PIECE_TYPES.filter((t) => r[t] !== t).map((t) => `${GLYPH[t]}→${GLYPH[r[t]]}`).join(' ') || 'classic (??)';
 

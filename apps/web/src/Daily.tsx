@@ -3,13 +3,28 @@ import { type GameState, decodeRules, findMove, getStatus, legalMoves, makeMove,
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api, getPlayerId } from './api';
 import { Board, useMemeFx } from './Board';
-import { cursedSummary } from './meta';
+import { GLYPH, NAME, cursedPairs, cursedSummary } from './meta';
 import { useCopy } from './util';
 
 const BOT_THINK_MS = 450;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /* ------------------------------------------------------- home card */
+
+/** Today's rules in words: "♟ Pawn moves like ♜ Rook". */
+export function RuleChips({ rules }: { rules: Parameters<typeof cursedPairs>[0] }) {
+  const pairs = cursedPairs(rules);
+  if (!pairs.length) return <div className="daily-rules"><span>Classic rules</span></div>;
+  return (
+    <div className="daily-rules">
+      {pairs.map(([t, m]) => (
+        <span key={t}>
+          <span className="glyph">{GLYPH[t]}</span> {NAME[t]} moves like <span className="glyph">{GLYPH[m]}</span> {NAME[m]}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /** Shown on the setup screen. Renders nothing if the API is unreachable (e.g. static hosting). */
 export function DailyCard({ onPlay }: { onPlay: () => void }) {
@@ -23,15 +38,13 @@ export function DailyCard({ onPlay }: { onPlay: () => void }) {
   const label = me.attempts > 1 ? 'Keep practicing' : me.finished ? "See today's results" : me.played ? 'Continue today’s game' : "Play today's challenge";
   return (
     <section className="daily-card">
-      <div>
-        <div className="daily-title">🗓️ Daily Challenge #{me.challenge.number}</div>
-        <div className="daily-rules">{cursedSummary(rules)}</div>
-        <div className="daily-meta">
-          Same cursed rules for everyone today · beat the bot in as few moves as possible
-          {me.streak > 0 && <> · 🔥 {me.streak}-day streak</>}
-        </div>
+      <div className="daily-title"><small>Daily Challenge · No. {me.challenge.number}</small>Today's cursed rules</div>
+      <RuleChips rules={rules} />
+      <div className="daily-meta">
+        Same rules for everyone today. Beat the bot in as few moves as possible.
+        {me.streak > 0 && <> · {me.streak}-day streak</>}
       </div>
-      <button className="start small" onClick={onPlay}>{label} ▶</button>
+      <button className="start small" onClick={onPlay}>{label}</button>
     </section>
   );
 }
@@ -139,8 +152,8 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
   if (error) {
     return (
       <main className="setup">
-        <button className="home-btn" onClick={onExit}>🏠 Home</button>
-        <div className="banner">😵 {error}</div>
+        <button className="home-btn" onClick={onExit}>← Home</button>
+        <div className="banner">{error}</div>
         <button className="ghost" onClick={() => void load()}>Try again</button>
       </main>
     );
@@ -151,20 +164,20 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
   const statusText = finished
     ? finished.endReason === 'reset' ? 'Given up' : 'Game over'
     : busy
-      ? 'Bot is thinking… 🤔'
+      ? 'Bot is thinking…'
       : `Your move${status.kind === 'playing' && status.inCheck ? ' · CHECK' : ''}`;
 
   return (
     <main className="game">
-      <button className="home-btn" onClick={onExit} title="Back to main menu">🏠 Home</button>
+      <button className="home-btn" onClick={onExit} title="Back to main menu">← Home</button>
       <div className="board-area">
         <Board state={state} status={status} selected={selected} targets={targets} onSquare={onSquare} caption={fx.caption} shake={fx.shake} />
       </div>
       <aside className="side">
-        <h2 className="logo small">DAILY #{challenge.number}</h2>
-        {!ranked && <div className="practice-tag">🧪 Practice game {attempt - 1} · doesn't count</div>}
+        <h2 className="logo small">Daily <i>No. {challenge.number}</i></h2>
+        {!ranked && <div className="practice-tag">Practice game {attempt - 1} · doesn't count</div>}
         <div className={`status ${finished ? 'over' : ''}`}>{statusText}</div>
-        <div className="daily-rules big">{cursedSummary(rules)}</div>
+        <RuleChips rules={rules} />
         {!ranked && finished && <div className="result-line">Practice: {resultLine(finished, plies)}</div>}
         {ranked && !finished && (
           <p className="fine">
@@ -174,7 +187,7 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
         )}
         {notice && <div className="banner">{notice}</div>}
         <button className="ghost" disabled={busy} onClick={() => setConfirmReset(true)}>
-          🔄 {finished ? 'Play again (practice)' : 'Reset the game'}
+          {finished ? 'Play again (practice)' : 'Reset the game'}
         </button>
         {(!ranked || finished) && <DailyResult challenge={challenge} />}
       </aside>
@@ -205,10 +218,10 @@ function resetWarning(ranked: boolean, finished: boolean) {
 
 function resultLine(f: FinishedDTO, plies: number | null) {
   const moves = plies ? Math.ceil(plies / 2) : 0;
-  if (f.endReason === 'reset') return `🏳️ Gave up after ${moves} moves`;
-  if (f.result === 'white') return `✅ Won in ${moves} moves 💀`;
-  if (f.result === 'draw') return `🤝 Draw (${f.endReason})`;
-  return `💀 Lost after ${moves} moves`;
+  if (f.endReason === 'reset') return `Gave up after ${moves} moves`;
+  if (f.result === 'white') return `Won in ${moves} moves`;
+  if (f.result === 'draw') return `Draw (${f.endReason})`;
+  return `Lost after ${moves} moves`;
 }
 
 /** Today's ranked result (attempt 1), with rank, share text and leaderboard. */
@@ -228,7 +241,7 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
   const shareText = [
     `Brainrot Chess #${challenge.number} ${cursedSummary(rules)}`,
     line,
-    me?.topPercent ? `Top ${me.topPercent}% today${me.streak > 1 ? ` · 🔥 ${me.streak}-day streak` : ''}` : '',
+    me?.topPercent ? `Top ${me.topPercent}% today${me.streak > 1 ? ` · ${me.streak}-day streak` : ''}` : '',
     location.origin,
   ].filter(Boolean).join('\n');
 
@@ -238,10 +251,10 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
       <div className="result-line">{line}</div>
       {me?.rank && (
         <div className="fine">
-          Rank {me.rank} of {me.total} · Top {me.topPercent}%{me.streak > 0 && <> · 🔥 {me.streak}-day streak</>}
+          Rank {me.rank} of {me.total} · Top {me.topPercent}%{me.streak > 0 && <> · {me.streak}-day streak</>}
         </div>
       )}
-      <button className="start small" onClick={() => copy(shareText)}>{copied ? '✅ Copied' : '📋 Copy result'}</button>
+      <button className="start small" onClick={() => copy(shareText)}>{copied ? 'Copied' : 'Copy result'}</button>
       {lb && (
         <>
           <table className="lb">
@@ -250,7 +263,7 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
                 <tr key={i}>
                   <td>{r.rank}</td>
                   <td>{r.name}</td>
-                  <td className="num">{r.result === 'white' ? '✅' : r.result === 'draw' ? '🤝' : '💀'} {Math.ceil(r.plies / 2)}</td>
+                  <td className="num">{r.result === 'white' ? 'Won in' : r.result === 'draw' ? 'Draw,' : 'Lost,'} {Math.ceil(r.plies / 2)}</td>
                 </tr>
               ))}
             </tbody>

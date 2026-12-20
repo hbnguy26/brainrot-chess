@@ -19,11 +19,11 @@ interface Config {
 }
 
 const LEVELS: { id: Level; label: string; hint: string }[] = [
-  { id: 'easy', label: '🍼 Easy', hint: 'Grabs stuff, blunders a lot' },
-  { id: 'medium', label: '🧠 Medium', hint: 'Looks 2 moves ahead' },
-  { id: 'hard', label: '🔥 Hard', hint: 'Looks 3 moves ahead, never hangs pieces' },
-  { id: 'expert', label: '💀 Expert', hint: 'Looks 4 moves ahead, wins 7 games in 10 against Hard' },
-  { id: 'ai', label: '🤖 AI', hint: 'Neural network trained on thousands of rulesets' },
+  { id: 'easy', label: 'Easy', hint: 'Grabs stuff, blunders a lot' },
+  { id: 'medium', label: 'Medium', hint: 'Looks 2 moves ahead' },
+  { id: 'hard', label: 'Hard', hint: 'Looks 3 moves ahead, never hangs pieces' },
+  { id: 'expert', label: 'Expert', hint: 'Looks 4 moves ahead, wins 7 games in 10 against Hard' },
+  { id: 'ai', label: 'AI', hint: 'Neural network trained on thousands of rulesets' },
 ];
 
 const CHAOS_EVERY = 6; // plies = 3 full moves
@@ -106,14 +106,27 @@ function Setup(props: {
   const { config, setConfig } = props;
   const { copied, copy } = useCopy();
   const setRules = (rules: Rules) => setConfig({ ...config, rules });
+  const preview = useMemo(() => newGame(config.rules), [config.rules]);
 
   return (
     <main className="setup">
-      <h1 className="logo">BRAINROT<br />CHESS</h1>
-      <p className="tag">Chess, but you decide how every piece moves. It's stupid. It's perfect.</p>
-      {props.shared && <div className="banner">🫵 Someone sent you a cursed ruleset. Good luck.</div>}
-      <DailyCard onPlay={props.onDaily} />
+      <header className="masthead">
+        <h1 className="logo"><i>Brainrot</i> Chess</h1>
+        <p className="tag">Chess, but you decide how every piece moves. It's stupid. It's perfect.</p>
+      </header>
+      {props.shared && <div className="banner">Someone sent you a cursed ruleset. Good luck.</div>}
 
+      <div className="home-grid">
+      <div className="home-left">
+        <DailyCard onPlay={props.onDaily} />
+        <div className="preview">
+          <Board state={preview} status={getStatus(preview)} selected={null} targets={[]} onSquare={() => {}} caption={null} shake={0} />
+        </div>
+        <p className="fine">The small mark on a piece shows how it moves under your rules.</p>
+      </div>
+
+      <div className="home-right">
+      <h2 className="section-label">Make your own rules</h2>
       <section className="presets">
         {PRESETS.map((p) => (
           <button
@@ -124,7 +137,7 @@ function Setup(props: {
             {p.name}
           </button>
         ))}
-        <button className="chip dice" onClick={() => setRules(randomRules())}>🎲 Full chaos</button>
+        <button className="chip dice" onClick={() => setRules(randomRules())}>Full chaos (random)</button>
       </section>
 
       <section className="rules">
@@ -152,24 +165,26 @@ function Setup(props: {
       <section className="options">
         <div className="seg">
           <button className={config.mode === 'pvp' ? 'on' : ''} onClick={() => setConfig({ ...config, mode: 'pvp' })}>
-            👥 Pass &amp; play
+            Pass &amp; play
           </button>
           <button className={config.mode === 'bot' ? 'on' : ''} onClick={() => setConfig({ ...config, mode: 'bot' })}>
-            🤖 vs Bot
+            Play the bot
           </button>
         </div>
         {config.mode === 'bot' && <LevelPicker level={config.level} setLevel={(level) => setConfig({ ...config, level })} />}
         <label className="toggle">
           <input type="checkbox" checked={config.chaos} onChange={(e) => setConfig({ ...config, chaos: e.target.checked })} />
-          🌀 Chaos mode: rules re-roll every 3 moves
+          Chaos mode: rules re-roll every 3 moves
         </label>
       </section>
 
       <div className="actions">
-        <button className="start" onClick={props.onStart}>PLAY ▶</button>
+        <button className="start" onClick={props.onStart}>Play</button>
         <button className="ghost" onClick={() => copy(shareUrl(config))}>
-          {copied ? '✅ Link copied' : '🔗 Send this ruleset to a friend'}
+          {copied ? 'Link copied' : 'Send these rules to a friend'}
         </button>
+      </div>
+      </div>
       </div>
     </main>
   );
@@ -267,7 +282,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
   if (status.kind === 'checkmate') statusText = `Checkmate — ${COLOR_NAME[status.winner]} wins`;
   else if (status.kind === 'stalemate') statusText = 'Stalemate';
   else if (status.kind === 'draw') statusText = `Draw — ${status.reason}`;
-  else if (thinking) statusText = `🤔 Bot (${LEVELS.find((l) => l.id === config.level)!.label}) is thinking…`;
+  else if (thinking) statusText = `Bot (${LEVELS.find((l) => l.id === config.level)!.label}) is thinking…`;
   else statusText = `${COLOR_NAME[state.turn]} to move${status.inCheck ? ' · CHECK' : ''}`;
 
   // Built-in dialog: window.confirm is blocked inside sandboxed frames.
@@ -278,7 +293,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
 
   return (
     <main className="game">
-      <button className="home-btn" onClick={goHome} title="Back to main menu">🏠 Home</button>
+      <button className="home-btn" onClick={goHome} title="Back to main menu">← Home</button>
       {confirmExit && (
         <div className="modal-bg" onClick={() => setConfirmExit(false)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -295,10 +310,10 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
       </div>
 
       <aside className="side">
-        <h2 className="logo small">BRAINROT CHESS</h2>
+        <h2 className="logo small"><i>Brainrot</i> Chess</h2>
         <div className={`status ${over ? 'over' : ''}`}>{statusText}</div>
-        {botError && <div className="chaos-meter">⚠️ {botError}</div>}
-        {config.chaos && !over && <div className="chaos-meter">🌀 rules re-roll in {untilChaos} ply</div>}
+        {botError && <div className="chaos-meter">{botError}</div>}
+        {config.chaos && !over && <div className="chaos-meter">Rules re-roll in {untilChaos} ply</div>}
 
         <ul className="sheet">
           {PIECE_TYPES.map((t: PieceType) => (
@@ -311,10 +326,10 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
         <p className="fine">The small icon on a piece shows how it moves. Pawns still promote. No castling, no en passant — this is brainrot, not FIDE.</p>
 
         <div className="side-actions">
-          <button onClick={undo} disabled={history.length === 1}>↩ Undo</button>
-          <button onClick={props.onRematch}>🔁 Rematch</button>
-          <button onClick={() => copy(shareUrl(config))}>{copied ? '✅ Copied' : '🔗 Share rules'}</button>
-          <button onClick={props.onExit}>⚙️ Change rules</button>
+          <button onClick={undo} disabled={history.length === 1}>Undo</button>
+          <button onClick={props.onRematch}>Rematch</button>
+          <button onClick={() => copy(shareUrl(config))}>{copied ? 'Copied' : 'Share rules'}</button>
+          <button onClick={props.onExit}>Change rules</button>
         </div>
       </aside>
     </main>

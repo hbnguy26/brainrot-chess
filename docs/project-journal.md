@@ -65,6 +65,7 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-17 | Phase 0 of the plan to beat Hard: new **Expert** level (depth-4 alpha-beta, 150k nodes) in the web app, all bots moved to a Web Worker with a 3 s cap. Whole ladder measured on held-out rulesets: Medium beats Easy 99.0%, Hard beats Medium 73.0%, Expert beats Hard 80.0%; every step significant. Medium/Hard outputs unchanged (550-position check), so Daily Challenge replays are safe |
 | 2026-12-17 | Data generation for the next model stopped by the owner at 557,530 depth-4 positions (5,625 games, 0 failed) after v4 showed no gain; kept for the learned-evaluation phase |
 | 2026-12-19 | Phase 0 deployed to production (Expert level, bots in a Web Worker); first deploy attempt stalled uploading 2 GB of local training data, fixed by excluding ML folders from the upload |
+| 2026-12-19 | Visual redesign deployed: the owner judged the first look (dark purple, neon green, emoji on every button) as generic "AI-made" and chose a minimal, classical style drawn from chess's Indian origin: ivory, sandstone and teak, indigo accents, serif headings; live board preview on the home page, rules written in words, phone overflow fixed |
 
 ## 4. Architecture
 
@@ -88,6 +89,9 @@ Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (H
 ## 5. Key decisions and why
 
 **Product**
+- **Minimal, classical look inspired by chess's Indian origin (owner's decision).** The first design looked like a
+  default AI-generated app, which works against a portfolio piece. A calm, classical frame makes the absurd rules the
+  joke, instead of the interface.
 - **Daily Challenge day boundary at midnight New York time.** The audience is American players.
 - **Only the first game of the day is ranked; resets are practice.** Resetting an unfinished ranked game records a
   loss, otherwise "reset until lucky" would break the leaderboard. Practice is capped at 20 attempts a day.

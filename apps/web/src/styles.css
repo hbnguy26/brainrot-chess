@@ -178,7 +178,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 .daily-title { font-family: var(--serif); font-weight: 600; font-size: 26px; }
 .daily-title small { font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--saffron); display: block; margin-bottom: 2px; }
 .daily-rules { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
-.daily-rules span { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 14px; }
+.daily-rules > span { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 14px; }
 .daily-rules .glyph { font-size: 17px; }
 .daily-meta { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .daily-card .start { align-self: flex-start; }

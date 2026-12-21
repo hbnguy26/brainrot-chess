@@ -13,6 +13,7 @@ export const HTTP_STATUS: Record<ErrorCode, number> = {
   not_found: 404,
   conflict: 409,
   illegal_move: 422,
+  rate_limited: 429,
   internal: 500,
 };
 

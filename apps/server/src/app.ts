@@ -1,6 +1,6 @@
 // HTTP adapter: validates input with the shared contracts and maps domain errors to status codes.
 import {
-  API_VERSION, DailyMoveRequest, type ErrorDTO, PlayerQuery, ResetDailyRequest, StartDailyRequest, dayString,
+  API_VERSION, DailyMoveRequest, type ErrorDTO, FeedbackRequest, PlayerQuery, ResetDailyRequest, StartDailyRequest, dayString,
 } from '@brainrot/contracts';
 import { zValidator } from '@hono/zod-validator';
 import { type Context, Hono } from 'hono';
@@ -10,6 +10,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import type { DailyService } from './daily-service';
 import { DomainError, HTTP_STATUS } from './errors';
+import type { FeedbackService } from './feedback';
 
 const badRequest = (result: { success: boolean; error?: unknown }, c: Context) => {
   if (result.success) return;
@@ -17,7 +18,7 @@ const badRequest = (result: { success: boolean; error?: unknown }, c: Context) =
   return c.json<ErrorDTO>({ error: 'bad_request', message }, 400);
 };
 
-export function createApp(daily: DailyService, opts: { corsOrigin?: string } = {}) {
+export function createApp(daily: DailyService, opts: { corsOrigin?: string; feedback?: FeedbackService } = {}) {
   const app = new Hono();
   if (opts.corsOrigin) app.use('/api/*', cors({ origin: opts.corsOrigin }));
 
@@ -59,6 +60,14 @@ export function createApp(daily: DailyService, opts: { corsOrigin?: string } = {
   app.get('/api/daily/:day/leaderboard', zValidator('param', z.object({ day: dayString }), badRequest), async (c) =>
     c.json(await daily.leaderboard(c.req.valid('param').day)),
   );
+
+  const feedback = opts.feedback;
+  if (feedback) {
+    app.post('/api/feedback', zValidator('json', FeedbackRequest, badRequest), async (c) => {
+      await feedback.submit(c.req.valid('json').message);
+      return c.json({ ok: true });
+    });
+  }
 
   return app;
 }

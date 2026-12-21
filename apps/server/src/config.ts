@@ -1,4 +1,5 @@
 import { assertTimeZone } from './day';
+import { DEFAULT_FEEDBACK, type FeedbackConfig } from './feedback';
 
 export interface DailyConfig {
   /** IANA time zone whose midnight starts a new challenge. DST-aware. */
@@ -16,6 +17,7 @@ export interface Config {
   databaseUrl: string;
   corsOrigin?: string;
   daily: DailyConfig;
+  feedback: FeedbackConfig;
 }
 
 export const DEFAULT_DAILY: DailyConfig = {
@@ -41,6 +43,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       ...DEFAULT_DAILY,
       timeZone: env.DAILY_TIMEZONE ?? DEFAULT_DAILY.timeZone,
       epoch: env.DAILY_EPOCH ?? DEFAULT_DAILY.epoch,
+    },
+    feedback: {
+      ...DEFAULT_FEEDBACK,
+      emailTo: env.FEEDBACK_EMAIL_TO || undefined,
+      resendApiKey: env.RESEND_API_KEY || undefined,
+      emailFrom: env.FEEDBACK_EMAIL_FROM || DEFAULT_FEEDBACK.emailFrom,
     },
   };
 }

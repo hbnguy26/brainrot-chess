@@ -28,6 +28,8 @@ export const api = {
   move: (gameId: string, body: DailyMoveRequest) =>
     call<DailyMoveResponse>(`/api/daily/games/${gameId}/moves`, { method: 'POST', body: JSON.stringify(body) }),
   leaderboard: (day: string) => call<LeaderboardDTO>(`/api/daily/${day}/leaderboard`),
+  feedback: (message: string) =>
+    call<{ ok: true }>('/api/feedback', { method: 'POST', body: JSON.stringify({ message }) }),
 };
 
 const KEY = 'brainrot.playerId';

@@ -8,6 +8,7 @@ import pg from 'pg';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { createDailyService } from './daily-service';
+import { createFeedbackService } from './feedback';
 import { runDailyJob } from './jobs/run-daily';
 
 const config = loadConfig();
@@ -18,7 +19,8 @@ attachDatabasePool(pool); // an idle disconnect must not crash the isolate
 const db = drizzle(pool, { schema });
 
 const daily = createDailyService({ db, config: config.daily });
-const app = createApp(daily, { corsOrigin: config.corsOrigin });
+const feedback = createFeedbackService({ db, config: config.feedback });
+const app = createApp(daily, { corsOrigin: config.corsOrigin, feedback });
 
 // Nightly schedule (Function Trigger in neon.ts). parseTrigger rejects anything that is not a
 // real Neon delivery: the platform strips client-sent x-neon-* headers.

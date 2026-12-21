@@ -194,3 +194,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 .practice-tag { align-self: flex-start; border: 1px dashed var(--muted); border-radius: 6px; padding: 4px 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .ghost:disabled { opacity: 0.5; cursor: wait; }
 .level { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+
+/* ---------------- feedback */
+.feedback-btn {
+  position: fixed; right: 14px; bottom: 14px; z-index: 15;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px;
+  font-size: 14px; font-weight: 500; color: var(--muted); box-shadow: 0 4px 14px rgba(43, 33, 24, 0.12);
+}
+.feedback-btn:hover { color: var(--ink); border-color: var(--muted); }
+.feedback textarea {
+  width: 100%; min-height: 120px; resize: vertical; margin: 0 0 6px; padding: 10px 12px;
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px;
+}
+.feedback textarea:focus { outline: 2px solid var(--indigo); outline-offset: 1px; }
+.feedback h2 { font-family: var(--serif); font-size: 24px; margin: 0 0 4px; }
+.feedback .fine { margin-bottom: 12px; }
+.feedback .count { text-align: right; margin-bottom: 12px; }
+.modal-actions .primary { background: var(--indigo); border-color: var(--indigo); color: var(--panel); }
+.feedback .error { color: var(--madder); font-size: 14px; margin: 0 0 12px; }

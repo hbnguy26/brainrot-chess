@@ -135,3 +135,20 @@ export const dailyStats = pgTable('daily_stats', {
   avgPlies: real('avg_plies'),
   computedAt: timestamp('computed_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Most characters one feedback message may hold. */
+export const FEEDBACK_MAX_LENGTH = 2000;
+
+/** Player feedback from the in-app form. Free text only: no player id, no contact details. */
+export const feedback = pgTable(
+  'feedback',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    message: text('message').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('feedback_created_at_idx').on(t.createdAt),
+    check('feedback_message_length', sql`char_length(${t.message}) between 1 and ${sql.raw(String(FEEDBACK_MAX_LENGTH))}`),
+  ],
+);

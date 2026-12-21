@@ -22,6 +22,10 @@ export const PlayerQuery = z.object({ playerId });
 export const ResetDailyRequest = z.object({ playerId, gameId: z.uuid() });
 export type ResetDailyRequest = z.infer<typeof ResetDailyRequest>;
 
+/** A player's message from the in-app feedback form. Keep the limit in step with FEEDBACK_MAX_LENGTH in @brainrot/db. */
+export const FeedbackRequest = z.object({ message: z.string().trim().min(1).max(2000) });
+export type FeedbackRequest = z.infer<typeof FeedbackRequest>;
+
 /* ---------------------------------------------------------- responses */
 
 export type GameResult = 'white' | 'black' | 'draw';
@@ -101,7 +105,8 @@ export interface LeaderboardDTO {
   stats: DailyStatsDTO;
 }
 
-export type ErrorCode = 'bad_request' | 'not_found' | 'forbidden' | 'conflict' | 'illegal_move' | 'internal';
+export type ErrorCode =
+  | 'bad_request' | 'not_found' | 'forbidden' | 'conflict' | 'illegal_move' | 'rate_limited' | 'internal';
 
 export interface ErrorDTO {
   error: ErrorCode;

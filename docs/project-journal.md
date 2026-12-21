@@ -66,6 +66,7 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-17 | Data generation for the next model stopped by the owner at 557,530 depth-4 positions (5,625 games, 0 failed) after v4 showed no gain; kept for the learned-evaluation phase |
 | 2026-12-19 | Phase 0 deployed to production (Expert level, bots in a Web Worker); first deploy attempt stalled uploading 2 GB of local training data, fixed by excluding ML folders from the upload |
 | 2026-12-19 | Visual redesign deployed: the owner judged the first look (dark purple, neon green, emoji on every button) as generic "AI-made" and chose a minimal, classical style drawn from chess's Indian origin: ivory, sandstone and teak, indigo accents, serif headings; live board preview on the home page, rules written in words, phone overflow fixed |
+| 2026-12-20 | Player feedback form (owner's request): one free-text box on every screen; each message is saved in Postgres first, then emailed to the owner through Resend; plain text only, 2,000-character limit, 30 messages/hour cap; the owner's address lives in a server setting, not in the code. 5 new tests (54 total) |
 
 ## 4. Architecture
 

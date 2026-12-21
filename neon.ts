@@ -10,6 +10,12 @@ export default defineConfig({
       source: "apps/server/src/function.ts",
       // PGlite (embedded Postgres for local dev/tests) is imported lazily but never runs here.
       externalPackages: [{ name: "@electric-sql/pglite", includeFiles: false }],
+      // Player feedback email (apps/server/src/feedback.ts). Values come from the --env file, never the repo.
+      // Required on the default (production) branch, so a deploy without them fails instead of silently not emailing.
+      env: {
+        FEEDBACK_EMAIL_TO: { value: process.env.FEEDBACK_EMAIL_TO, required: "default-branch" },
+        RESEND_API_KEY: { value: process.env.RESEND_API_KEY, required: "default-branch" },
+      },
     },
   },
   triggers: {

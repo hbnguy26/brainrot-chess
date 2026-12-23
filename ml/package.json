@@ -8,7 +8,11 @@
     "bootstrap": "tsx src/bootstrap.ts",
     "selfplay": "tsx src/selfplay.ts",
     "arena": "tsx src/arena.ts",
-    "check": "tsx src/check-model.ts"
+    "check": "tsx src/check-model.ts",
+    "timing": "tsx src/k3-timing.ts",
+    "bench:build": "node bench/build.mjs",
+    "sprt": "tsx src/sprt-sim.ts",
+    "probe": "tsx src/policy-probe.ts"
   },
   "dependencies": {
     "@brainrot/engine": "*",

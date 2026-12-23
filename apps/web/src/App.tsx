@@ -23,7 +23,7 @@ const LEVELS: { id: Level; label: string; hint: string }[] = [
   { id: 'medium', label: 'Medium', hint: 'Looks 2 moves ahead' },
   { id: 'hard', label: 'Hard', hint: 'Looks 3 moves ahead, never hangs pieces' },
   { id: 'expert', label: 'Expert', hint: 'Looks 4 moves ahead, wins 7 games in 10 against Hard' },
-  { id: 'ai', label: 'AI', hint: 'Neural network trained on thousands of rulesets' },
+  { id: 'ai', label: 'AI Level 1', hint: 'A neural network that learned from 591,230 positions across thousands of rulesets. Thinks several seconds per move' },
 ];
 
 const CHAOS_EVERY = 6; // plies = 3 full moves
@@ -255,6 +255,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
       cancelled = true;
       clearTimeout(t);
       cancelBotMove();
+      if (config.level === 'ai') void import('./ai').then((ai) => ai.cancelAiMove());
       setThinking(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

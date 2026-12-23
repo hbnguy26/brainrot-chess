@@ -24,7 +24,10 @@
     "ml:bootstrap": "npm run bootstrap -w @brainrot/ml --",
     "ml:selfplay": "npm run selfplay -w @brainrot/ml --",
     "ml:arena": "npm run arena -w @brainrot/ml --",
-    "ml:check": "npm run check -w @brainrot/ml --"
+    "ml:check": "npm run check -w @brainrot/ml --",
+    "ml:timing": "npm run timing -w @brainrot/ml --",
+    "ml:sprt": "npm run sprt -w @brainrot/ml --",
+    "ml:probe": "npm run probe -w @brainrot/ml --"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",

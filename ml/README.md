@@ -51,6 +51,11 @@ npm run ml:arena -- runs/v1/model.onnx --vs hard --rulesets 50 --train-too
 npm run ml:selfplay -- runs/v1/model.onnx data/sp-1 --games 2000
 #   -> train v2 on data/bootstrap + data/sp-1 with --init runs/v1/best.pt, arena v2 vs v1 ...
 cp ml/runs/vN/model.onnx apps/web/public/models/brainrot.onnx   # ship it
+
+# AI Challenge (docs/ai-challenge-design.md)
+npm run ml:timing -- --positions 12          # time per move of K3 and cheaper settings, this machine
+npm run ml:sprt -- --s0 0.5 --s1 0.65 --alpha 0.05 --beta 0.05 --max-pairs 30   # simulated SPRT matches
+node ml/bench/build.mjs                      # Neon Function that runs the same timing / determinism probe
 ```
 
 Local Python (Intel Mac: torch 2.2.2 is the last x86_64 build, needs Python ≤ 3.12):
@@ -197,3 +202,45 @@ better play inside the hybrid.
 Found on the way: training on the laptop picked PyTorch's MPS backend (AMD Radeon Pro 5300M, torch 2.2.2) and made
 the network worse at every step; the same run on CPU improved it. `train.py` now uses CUDA or CPU unless
 `--device mps` is given. Kaggle runs use CUDA and were never affected.
+
+### AI Challenge: where can K3 run? (2026-12-21)
+
+Same timing code on the laptop (`npm run ml:timing`) and as a Neon Function on a test branch (`ml/bench/`),
+onnxruntime-web WASM, one thread, sampled positions on training rulesets (laptop 12, Neon 8):
+
+| Settings | Laptop i7-9750H, mean (p90) | Neon Function, Neoverse-V2 arm64, mean (p90) |
+|---|---|---|
+| K3: hybrid, 800 sims | 7.0 s (8.7 s) | 16.9 s (22.5 s) |
+| hybrid, 400 sims | 3.5 s (4.8 s) | 8.5 s (11.1 s) |
+| network only, 400 sims | 1.7 s (1.9 s) | 4.0 s (4.4 s) |
+
+Neon is ~2.4x slower per move than the laptop, so the server cannot play K3's moves (about 11 minutes of
+waiting per 40-move game). **Determinism:** hashes of the raw network output, the MCTS visit counts and the chosen
+move were identical on the laptop (x64) and on Neon (arm64) for 8 of 8 positions (K3 settings, 100 sims). The
+browser runs the same WASM file, so the server can check a bot move by recomputing it (not yet checked in a
+real browser).
+
+### Policy probe: does the network like open lines? (2026-12-23, owner's question)
+
+The owner, a tournament player, proposed "a rook belongs on an open file", restated by movement: a piece that
+slides along lines should stand where its lines are open. Before building anything, we asked the network
+(`npm run ml:probe`): in positions from quick games (3,000 games, positions at plies 10/20/30/40), take one piece
+with two quiet, safe moves (no capture, no check, destination not attacked) whose reach after the move differs by
+4+ squares, and check which one the policy ranks higher. 50% = no preference. 95% Wilson intervals.
+
+| Rulesets | Piece moves like | v3, all pairs | v1, all pairs | v3, equal distance from centre |
+|---|---|---|---|---|
+| classic | rook / bishop / queen | 73.4% (71.7–75.1, n=2533) | 77.0% (75.3–78.6) | 66.7% (64.4–69.0, n=1634) |
+| training | rook / bishop / queen | 68.4% (66.0–70.7, n=1528) | 71.9% (69.6–74.1) | 65.6% (62.6–68.5, n=968) |
+| held-out | rook / bishop / queen | 69.6% (67.2–71.9, n=1516) | 75.6% (73.4–77.7) | 65.8% (62.8–68.8, n=960) |
+| classic | knight / pawn / king | 93.3% (91.5–94.7, n=910) | 95.4% (93.8–96.6) | 92.9% (68.5–98.7, n=14) |
+| training | knight / pawn / king | 95.7% (94.4–96.7, n=1187) | 96.1% (94.9–97.1) | 99.5% (97.0–99.9, n=183) |
+| held-out | knight / pawn / king | 96.1% (94.8–97.1, n=1204) | 96.8% (95.6–97.6) | 98.1% (95.2–99.3, n=209) |
+
+The policy clearly prefers the more open square, and it does so just as much on held-out rulesets as on classic
+chess, so it is a learned, general habit rather than memorized chess. With centralization controlled (both squares
+equally far from the centre, so only open vs blocked lines differ) the preference for sliding pieces is still
+about two thirds. v1 (taught by the depth-2 teacher) shows it slightly more than v3. Conclusion: K3 already has
+this idea, implicitly, through its policy; it is not a missing piece. A preference of 100% is not the goal (the
+less open square is sometimes the better move), so the probe cannot say whether two thirds is too little.
+

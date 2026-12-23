@@ -67,6 +67,11 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-19 | Phase 0 deployed to production (Expert level, bots in a Web Worker); first deploy attempt stalled uploading 2 GB of local training data, fixed by excluding ML folders from the upload |
 | 2026-12-19 | Visual redesign deployed: the owner judged the first look (dark purple, neon green, emoji on every button) as generic "AI-made" and chose a minimal, classical style drawn from chess's Indian origin: ivory, sandstone and teak, indigo accents, serif headings; live board preview on the home page, rules written in words, phone overflow fixed |
 | 2026-12-20 | Player feedback form (owner's request): one free-text box on every screen; each message is saved in Postgres first, then emailed to the owner through Resend; plain text only, 2,000-character limit, 30 messages/hour cap; the owner's address lives in a server setting, not in the code. 5 new tests (54 total). Deployed the same day (migration, API, web) and checked end to end on the live site |
+| 2026-12-21 | Designed the AI Challenge (docs/ai-challenge-design.md): a second track of neural-network levels; to unlock the next level a player must prove they are stronger on random rulesets, in color-swapped pairs, decided by a sequential test (SPRT). Owner's decisions: SPRT rather than a fixed number of games, one overall verdict (no breakdown by ruleset group yet), passing unlocks the next level |
+| 2026-12-21 | Owner opened the AI track with K3 (hybrid, 800 sims) as AI Level 1, separate from the bots; strength comparisons left to a later model-vs-bot feature |
+| 2026-12-21 | Measured before building the AI Challenge: K3 takes 7.0 s per move on the laptop and 16.9 s inside a Neon Function (same code, test branch), so the server cannot play the bot. A determinism probe found the network and the whole search bit-identical on x64 and arm64 (8 of 8 positions), so the server can instead spot-check bot moves the browser played. Also built the SPRT (`packages/engine/src/sprt.ts`, 6 tests) and a simulator of challenge matches for the owner to choose thresholds |
+| 2026-12-23 | Policy probe on the owner's chess idea ("a long-range piece belongs on open lines"): K3's network already prefers the more open of two quiet, safe squares for sliding pieces 68–73% of the time (66% with centralization controlled), equally on held-out rulesets, so the idea is already learned implicitly; checked before building anything |
+| 2026-12-23 | **AI Level 1 (K3) live in production** (owner's decision). The hybrid's settings moved into the engine (`AI_LEVEL_1`), so the web app and the ML scripts run the same code; bit-identical to the measured K3 on 8 of 8 probe positions. Runs in its own Web Worker: in headless Chrome on the laptop about 6 s per move (5.4–6.6 s over 4 moves) with the page fully responsive; Undo during a search cancels it cleanly. Checked on the live site after deploy |
 
 ## 4. Architecture
 
@@ -128,12 +133,27 @@ Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (H
   so a layout mistake can't silently ruin the model.
 - **Ship a stronger search level before the AI is ready** (owner's decision). Four network versions did not beat
   Hard, while depth-4 alpha-beta beat it 80% of the time. Players get a harder level now; the neural AI stays hidden
-  until it beats Hard on held-out rulesets.
+  until it beats Hard on held-out rulesets. (Superseded 2026-12-21, see the AI Challenge decision below.)
 - **Teach the value head from the teacher's score, not the game result** (owner approved, after the ablation).
   A game result is one label for ~100 positions, and many games end by a move cap; the ablation showed the value
   head learned nothing useful from it. The new data format (brainrot-v2) stores, for every position, the depth-4
   teacher's own score and how far each good move scored below the best (soft policy). Old data still loads, so
   the trainer can mix both and decide the blend at training time.
+- **AI Challenge: "stronger across the rules" is decided by a sequential test on random rulesets** (owner's
+  decisions: SPRT, one overall verdict, passing unlocks the next level). No one can play 46,656 rulesets, but a
+  random sample the player cannot choose, played in color-swapped pairs, can be tested. SPRT stops as soon as the
+  evidence is enough, so a much stronger player passes in few games. The owner sets and checks the SPRT
+  thresholds by simulation. Measured, then proposed (not yet decided): the browser plays the bot and the
+  server recomputes a few random bot moves per game. Playing every bot move on the server was measured at 17 s
+  per move, too slow; the spot check works because the computation was measured bit-identical across machines.
+- **Open the AI track now with K3 as AI Level 1** (owner's decision, 2026-12-21; replaces "hide the AI until it
+  beats Hard"). The AI levels are a separate track, a ladder to climb, not a step above the bots, so the page does
+  not compare them with Hard. Comparing models and bots (with measured win rates) is planned as its own feature.
+
+- **Ship K3 as AI Level 1 now, though it is not stronger than Hard** (owner's decision, 2026-12-23). The repo
+  rule "ship a model only on a significant arena gain" is about replacing one model with another; this is the
+  first model shipped, as the first rung of a separate AI track. Settings are frozen in `AI_LEVEL_1`; a future level
+  must beat it significantly on held-out rulesets.
 
 ## 6. Results (all measured)
 
@@ -258,11 +278,28 @@ The network's **policy** is what makes the hybrid work: without it the score fal
 v2 and v3 did not improve: the value head learns from game results only, one noisy label per ~100 positions.
 Next: train value on the teacher's per-position search score and policy on the teacher's scores for all moves.
 
+**Does the network know "pieces belong on open lines"?** (owner's idea as a chess player, probed 2026-12-23,
+`npm run ml:probe`, details in ml/README.md). Share of position pairs where the policy ranks the more open of two
+quiet, safe squares higher (50% = no preference):
+
+| Rulesets | Piece moves like | v3, all pairs | v1, all pairs | v3, equal distance from centre |
+|---|---|---|---|---|
+| classic | rook / bishop / queen | 73.4% (71.7–75.1, n=2533) | 77.0% (75.3–78.6) | 66.7% (64.4–69.0, n=1634) |
+| training | rook / bishop / queen | 68.4% (66.0–70.7, n=1528) | 71.9% (69.6–74.1) | 65.6% (62.6–68.5, n=968) |
+| held-out | rook / bishop / queen | 69.6% (67.2–71.9, n=1516) | 75.6% (73.4–77.7) | 65.8% (62.8–68.8, n=960) |
+| classic | knight / pawn / king | 93.3% (91.5–94.7, n=910) | 95.4% (93.8–96.6) | 92.9% (68.5–98.7, n=14) |
+| training | knight / pawn / king | 95.7% (94.4–96.7, n=1187) | 96.1% (94.9–97.1) | 99.5% (97.0–99.9, n=183) |
+| held-out | knight / pawn / king | 96.1% (94.8–97.1, n=1204) | 96.8% (95.6–97.6) | 98.1% (95.2–99.3, n=209) |
+
+Yes, implicitly, and it generalizes to rulesets the network never saw. So this idea is not the missing piece for
+K3; the probe saved building a feature the model already has.
+
 ## 7. Problems I hit and how they were solved
 
 | Problem | What happened | Fix |
 |---|---|---|
 | Bot too slow | 675 ms/move | Profiled; hot-path rewrite with parity tests (~36x) |
+| Production deploy refused | The installed Vercel CLI (35.2) was too old for Vercel's API | Deployed with the current CLI through npx, without changing the global install |
 | PyTorch on an Intel Mac | No wheels for Python 3.13 / x86_64 after torch 2.2 | Separate Python 3.12 venv with torch 2.2.2; real training on Kaggle |
 | onnxruntime-node | Dropped Intel Mac binaries | Used onnxruntime-web (WebAssembly) in Node too: the same runtime players use |
 | Kaggle's newer PyTorch | Checkpoint loading and ONNX export defaults changed | Code works on both old and new versions |
@@ -309,6 +346,14 @@ moved only the GPU-heavy step to Kaggle.
 **"How do you keep a multiplayer leaderboard honest?"** The server replays every game from its move log with the
 same engine the client uses, under a row lock, and the database enforces one ranked entry per player per day.
 
+**"Tell me about measuring before building."** My first design had the server play the AI's moves, so nobody
+could cheat. Before writing it, I deployed the exact bot code as a test function: 17 s per move, about 11 minutes
+of waiting per game. Instead of dropping cheat protection, I tested whether two different CPUs (x64 laptop, arm64
+cloud) compute the network bit for bit the same. They did, on every position, because both run the same
+WebAssembly. That opens a cheaper design (proposed, not built yet): the browser plays the bot and the server
+re-checks a few random moves per game; by calculation, a player who alters 5% of the bot's moves over a 20-game
+match would be caught about 95% of the time.
+
 ## 9. Honest limitations
 
 - The neural AI does not beat Hard. Network alone: 19.0% at 400 sims (v3); hybrid with alpha-beta leaves: 43.5% at 800 sims (training rulesets, not significant vs 50%). Three training attempts (v1 imitation, v2 self-play, v3 imitation of a 4x deeper teacher) are statistically level.
@@ -316,7 +361,11 @@ same engine the client uses, under a row lock, and the database enforces one ran
 - v4 (trained on the teacher's per-position score and soft policy) is no stronger than v3 in the hybrid (34.0% vs 37.5%, intervals overlap). Four training attempts now land at the same level.
 - Level-2 tuning did not produce a significant improvement.
 - Many games are decided by material at a move cap, which makes training labels noisy.
-- The AI level in the browser has not been tested in a real browser yet (no model shipped).
+- K3's strength (43.5% vs Hard) was measured on training rulesets only; it has not been measured on held-out
+  rulesets yet.
+- AI Level 1 takes about 6 s per move on a laptop; speed on phones has not been measured.
+- The AI Challenge (SPRT matches, unlocking levels, server spot-checks) is designed but not built; AI Level 1 is
+  a normal bot level for now.
 - Training/validation split is by position, not by game, so validation loss is slightly optimistic; the arena on
   held-out rulesets is the real measure.
 

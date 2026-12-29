@@ -244,3 +244,21 @@ about two thirds. v1 (taught by the depth-2 teacher) shows it slightly more than
 this idea, implicitly, through its policy; it is not a missing piece. A preference of 100% is not the goal (the
 less open square is sometimes the better move), so the probe cannot say whether two thirds is too little.
 
+### First real game against AI Level 1 (2026-12-26, owner's game)
+
+Classic rules (a training ruleset), 53 plies, K3 lost. `npx tsx src/analyze-game.ts "<replay code>"` replays it,
+scores every K3 move with a depth-4 alpha-beta (400k nodes) and re-runs K3 on the bad ones; K3 reproduced each move.
+One game: these are hypotheses for the arena, not results.
+
+- **Turning point while winning** (+4.7 pawns, plies 26–28): the moves that held were given priors of 0.9% (Bf8-b4:
+  0 of 800 visits) and 24.0% (Qb2-b1: 51 visits). After the played Bf8-d6 the look-ahead saw the loss (−0.994) but the
+  network said +0.76 for Black, so the averaged leaf was −0.12, not an alarm. Loss: 11.5 pawns.
+- **Indifferent once lost** (from about −9): the look-ahead's tanh(score / 3) maps −8.7 to −0.994 and −21.5 to −1.000,
+  and the network value is −0.99 to −1.00, so every move looks equally lost and the search follows the prior
+  (ply 34: b5-b4, prior 73.4%, drops the queen; plies 36 and 50: all leaf values −1.00).
+- Correction to an earlier guess: the fast leaf search does follow captures (quiescence, 4 plies); its fast horizon
+  only skips mate and stalemate detection at depth 0.
+
+Experiments this suggests (training rulesets for tuning, held-out for the final check): a wider squash
+(tanh(score / 8)), a minimum prior for captures and checks, and a higher exploration constant.
+

@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How AI Level 1 thinks</title>
+<meta name="claude:search" content="An interactive explainer of a chess AI that combines a small neural network with tree search. Step through simulations on a real position and watch the search's visit counts grow as arrows on a wooden chessboard, see the 19 input planes the network reads, its layer sizes, and measured win rates with confidence intervals. Also shows flow diagrams of how the AI is trained and how it picks one move, a diagram of the neural network’s layers, and a list of what to improve next, each backed by a measured experiment. Similar to an AlphaZero-style MCTS visualizer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f5efe3,#17120d);--panel:light-dark(#fbf8f1,#211a13);--line:light-dark(#e3d7c2,#3a2e22);
+--ink:light-dark(#2b2118,#efe6d6);--muted:light-dark(#76675a,#b3a493);--indigo:light-dark(#22375a,#a9bde3);
+--saffron:light-dark(#b9772a,#e0a35a);--madder:light-dark(#a4372b,#e2705f);
+--light:#ecdab6;--dark:#b27c4b;--frame:#5c3a22;
+--serif:'Cormorant Garamond','Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif;
+--glyph:'Segoe UI Symbol','Apple Symbols','DejaVu Sans',serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2{font-family:var(--serif);font-weight:700;line-height:1.05;margin:0 0 10px}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(28px,3.4vw,38px)}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:17px;color:var(--muted)}
+.top{background:var(--indigo);color:#f5efe3}
+.top .lede{color:#d9deea}
+:root[data-theme=dark] .top,.top{--ink:#f5efe3}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .top{background:#1d2b45}}
+:root[data-theme=dark] .top{background:#1d2b45}
+.stage{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:820px){.stage{grid-template-columns:minmax(0,1fr)}}
+.board-box{background:var(--frame);padding:clamp(8px,1.4vw,14px);border-radius:8px;box-shadow:0 10px 24px #0004;max-width:560px;width:100%}
+.board{position:relative;display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;font-family:var(--glyph);font-size:9.4cqw;line-height:1;user-select:none}
+.sq.l{background:var(--light)}.sq.d{background:var(--dark)}
+.pc.w{color:#fbf6ea;-webkit-text-stroke:1.2px #2b2118;paint-order:stroke fill;text-shadow:0 1px 0 #0003}
+.pc.b{color:#24190f}
+.coord{position:absolute;font:700 2.6cqw/1 var(--serif);color:#2b2118;opacity:.7}
+.coord.f{right:3%;bottom:2%}.coord.r{left:3%;top:3%}
+.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--indigo);color:var(--bg);border-color:var(--indigo)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:18px 0 6px}
+input[type=range]{flex:1 1 220px;accent-color:var(--madder);height:44px}
+.readout{font:700 26px/1.1 var(--serif);margin:0}
+.note{font-size:14px;color:var(--muted)}
+.story{font-family:var(--serif);font-size:21px;line-height:1.35;margin:6px 0 16px;min-height:3.2em}
+.rules{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:15px;margin:10px 0 0}
+.rules span b{font-family:var(--glyph);font-weight:400;font-size:20px;vertical-align:-2px}
+.mv{display:grid;grid-template-columns:6.5em minmax(0,1fr) 3.6em;gap:4px 10px;align-items:center;margin:0 0 10px}
+.mv .name{font-weight:600;grid-row:span 2}
+.mv .name i{font-style:normal;font-family:var(--glyph);font-size:20px}
+.bar{height:12px;border-radius:3px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;transition:width .45s ease}
+.bar.p i{background:var(--saffron)}.bar.v i{background:var(--indigo)}
+.mv .pct{font-size:14px;text-align:end;font-variant-numeric:tabular-nums}
+.mv.best .name{color:var(--madder)}.mv.best .bar.v i{background:var(--madder)}
+.key{display:flex;gap:16px;font-size:14px;color:var(--muted);margin:0 0 12px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.alt{background:var(--panel);border-block:1px solid var(--line)}
+.planes{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:12px;margin-top:18px}
+.plane figcaption{font-size:13px;margin-top:4px;color:var(--muted)}
+.plane .g{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border:1px solid var(--line)}
+.plane .g i{background:var(--bg)}.plane .g i.on{background:var(--c)}
+.grp{grid-column:1/-1;font:700 20px/1.1 var(--serif);margin:10px 0 -4px}
+.layers{margin-top:18px}
+.layer{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 6.5em;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.layer small{display:block;color:var(--muted);font-size:14px}
+.layer .num{text-align:end;font-variant-numeric:tabular-nums;font-weight:600}
+@media(max-width:600px){.layer{grid-template-columns:minmax(0,1fr) 6em}.layer .bar{grid-column:1/-1;grid-row:2}}
+.total{font:700 clamp(40px,6vw,64px)/1 var(--serif);color:var(--madder);margin:22px 0 4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px)}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+.scale{margin:22px 0 6px}
+.op{display:grid;grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 3.5em;gap:12px;align-items:center;padding:8px 0}
+.op .t{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--madder),var(--line),var(--indigo))}
+.op .t::after{content:'';position:absolute;left:50%;top:-4px;bottom:-4px;border-left:1px solid var(--muted)}
+.op .t i{position:absolute;top:-6px;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--ink);border:3px solid var(--bg)}
+.op.mix b,.op.mix span{color:var(--madder)}.op.mix .t i{background:var(--madder)}
+.op span{text-align:end;font-variant-numeric:tabular-nums;font-weight:600}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding-left:calc(8.5em + 12px);padding-right:calc(3.5em + 12px)}
+@media(max-width:600px){.ends{padding:0}}
+.formula{font:700 clamp(22px,3vw,30px)/1.3 var(--serif);margin:16px 0;overflow-x:auto;white-space:nowrap}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
+dt{font:700 20px/1.3 var(--serif)}dd{margin:0}
+.res{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) 9em;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.res .track{position:relative;height:22px;background:var(--line);border-radius:3px}
+.res .track .ci{position:absolute;top:8px;height:6px;background:var(--muted);opacity:.55;border-radius:3px}
+.res .track .pt{position:absolute;top:2px;width:4px;height:18px;margin-left:-2px;background:var(--indigo)}
+.res.hi .track .pt{background:var(--madder)}
+.res .track .even{position:absolute;left:50%;top:-6px;bottom:-6px;border-left:2px dashed var(--ink);opacity:.5}
+.res .num{text-align:end;font-variant-numeric:tabular-nums;font-size:15px}
+.res .num b{font-size:17px}
+@media(max-width:600px){.res{grid-template-columns:minmax(0,1fr) 8.5em}.res .track{grid-column:1/-1;grid-row:2}}
+footer{font-size:14px;color:var(--muted)}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:6px 18px;white-space:nowrap;margin-top:18px;font-size:15px}
+nav a{color:#f5efe3;text-decoration-color:#f5efe388;text-underline-offset:3px;padding:10px 0}
+.fig{margin:24px 0 8px}.fig figcaption{font-size:14px;color:var(--muted);margin-top:6px;max-width:80ch}
+.diagram{display:block;width:100%;min-width:760px;height:auto;color:var(--ink)}
+.levers{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px 28px;margin-top:18px}
+.lev{border-top:3px solid var(--line);padding-top:12px}.lev.hi{border-top-color:var(--madder)}
+.lev .tag{font-size:14px;font-weight:700;color:var(--muted);margin:0 0 2px}.lev.hi .tag{color:var(--madder)}
+.lev h3{font:700 24px/1.1 var(--serif);margin:0 0 8px}.lev p{font-size:15px}.lev .next{color:var(--indigo)}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<h1>How AI Level 1 thinks</h1>
+<p class="lede">A network of 463,427 learned numbers gives a first opinion on every move. Then 800 simulations of search check that opinion. Every number on this page comes from the real AI (model K3) run on these positions.</p>
+<nav class="scroll" aria-label="Sections"><a href="#watch">Watch a move</a><a href="#flow">The flow</a><a href="#improve">Where to improve</a><a href="#inputs">What it reads</a><a href="#network">Model structure</a><a href="#results">Results</a></nav>
+</div>
+</header>
+
+<main>
+<section class="band" id="watch">
+<div class="wrap stage">
+<div>
+<div class="tabs" role="group" aria-label="Position">
+<button id="pos-a" aria-pressed="true">Search overrules the network</button>
+<button id="pos-b" aria-pressed="false">Search confirms the network</button>
+</div>
+<div class="board-box"><div class="board" id="board"></div></div>
+<div class="rules" id="rules"></div>
+</div>
+<div>
+<p class="readout" id="readout">Network only</p>
+<div class="ctl">
+<button id="play">Play</button>
+<input type="range" id="sims" min="0" max="8" step="1" value="0" aria-label="Simulations">
+</div>
+<p class="story" id="story"></p>
+<div class="key"><span><i style="background:var(--saffron)"></i>Network's first opinion</span><span><i style="background:var(--indigo)"></i>Share of search visits</span></div>
+<div id="moves"></div>
+<p class="note">Each step is its own fresh run of the search with that many simulations, so the counts are exactly what the AI would see. The arrows show the five moves the search visits most (at the start: the network's five favourites).</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="flow">
+<div class="wrap">
+<h2>The whole system: two loops</h2>
+<p>The AI is built offline, once per model, and then runs in the player's browser for every move. Improving it means changing one box below, then proving the change in the arena.</p>
+
+<figure class="fig">
+<div class="scroll"><svg role="img" aria-label="Training: a depth-4 alpha-beta teacher plays itself on training rulesets, its 591,230 positions train the network on a GPU, the exported model plays 100 games against Hard, and it ships only on a significant gain. Held-out rulesets feed only the arena." viewBox="0 0 1030 330" class="diagram">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--madder)"/></marker></defs>
+<g font-size="13" text-anchor="middle" fill="currentColor">
+<g fill="var(--bg)" stroke="currentColor" stroke-width="1.5">
+<rect x="10" y="120" width="110" height="84" rx="8"/><rect x="158" y="120" width="110" height="84" rx="8"/><rect x="306" y="120" width="110" height="84" rx="8"/><rect x="454" y="120" width="110" height="84" rx="8"/><rect x="602" y="120" width="110" height="84" rx="8"/><rect x="750" y="120" width="110" height="84" rx="8" stroke="var(--madder)" stroke-width="2.5"/><rect x="898" y="120" width="120" height="84" rx="8"/><rect x="750" y="250" width="110" height="70" rx="8" stroke-dasharray="5 4"/>
+</g>
+<g font-weight="700"><text x="65" y="152">Training</text><text x="213" y="152">Teacher</text><text x="361" y="152">591,230</text><text x="509" y="152">Train the</text><text x="657" y="152">Model</text><text x="805" y="152">Arena</text><text x="958" y="152">Ship to</text><text x="805" y="274">Held-out</text></g>
+<text x="65" y="170" font-weight="700">rulesets</text><text x="213" y="170" font-weight="700">plays itself</text><text x="361" y="170" font-weight="700">positions</text><text x="509" y="170" font-weight="700">network</text><text x="657" y="170" font-weight="700">file</text><text x="805" y="170" font-weight="700">vs Hard</text><text x="958" y="170" font-weight="700">the browser</text><text x="805" y="292" font-weight="700">rulesets</text>
+<g font-size="11.5" opacity=".75"><text x="65" y="190">about 90%</text><text x="213" y="190">depth-4 search</text><text x="361" y="190">board, rules, move</text><text x="509" y="190">GPU, 8 epochs</text><text x="657" y="190">463,427 numbers</text><text x="805" y="190">100 games, CI</text><text x="958" y="190">only on a real gain</text><text x="805" y="310">about 10%</text></g>
+<g stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"><line x1="120" y1="162" x2="156" y2="162"/><line x1="268" y1="162" x2="304" y2="162"/><line x1="416" y1="162" x2="452" y2="162"/><line x1="564" y1="162" x2="600" y2="162"/><line x1="712" y1="162" x2="748" y2="162"/><line x1="860" y1="162" x2="896" y2="162"/><line x1="805" y1="250" x2="805" y2="206"/></g>
+<g font-size="11.5"><text x="138" y="112">deal</text><text x="286" y="112">record</text><text x="434" y="112">fit</text><text x="582" y="112">export</text><text x="730" y="112">play</text><text x="878" y="112">if win</text><text x="815" y="234" text-anchor="start">measure only, never train</text></g>
+<path d="M657 120V56H361V116" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+<text x="509" y="46" font-size="12">self-play: the model makes the next data (tried once, v2: no gain)</text>
+</g></svg></div>
+<figcaption>Training loop. Every model so far came from imitating a stronger bot; the arena decides whether a model ships, using only rulesets it never trained on.</figcaption>
+</figure>
+
+<figure class="fig">
+<div class="scroll"><svg role="img" aria-label="One move: the position is encoded as 19 planes, the network gives move opinions P and a position guess v, then the search repeats select, expand, evaluate and back up 800 times and plays the most visited move. P steers which moves get searched." viewBox="0 0 1030 400" class="diagram">
+<g font-size="13" text-anchor="middle" fill="currentColor">
+<g fill="var(--bg)" stroke="currentColor" stroke-width="1.5">
+<rect x="30" y="30" width="170" height="70" rx="8"/><rect x="230" y="30" width="170" height="70" rx="8"/><rect x="430" y="30" width="180" height="70" rx="8"/><rect x="830" y="30" width="190" height="70" rx="8"/>
+<rect x="240" y="190" width="790" height="200" rx="12" fill="none" stroke-dasharray="6 5"/>
+<rect x="260" y="235" width="170" height="80" rx="8"/><rect x="450" y="235" width="170" height="80" rx="8"/><rect x="640" y="235" width="170" height="80" rx="8"/><rect x="830" y="235" width="180" height="80" rx="8"/>
+</g>
+<g font-weight="700"><text x="115" y="60">Position</text><text x="315" y="60">Encode</text><text x="520" y="60">Network</text><text x="925" y="60">Play the move</text><text x="345" y="265">Select</text><text x="535" y="265">Expand</text><text x="725" y="265">Evaluate</text><text x="920" y="265">Back up</text></g>
+<g font-size="11.5" opacity=".75"><text x="115" y="80">+ today's rules</text><text x="315" y="80">19 planes of 8×8</text><text x="520" y="80">ResNet, 6 blocks × 64</text><text x="925" y="80">with the most visits</text>
+<text x="345" y="285">highest Q + 1.5·P·√N/(1+n)</text><text x="345" y="301">walk down the tree</text><text x="535" y="285">add one new</text><text x="535" y="301">position</text><text x="725" y="285">½ v + ½ look-ahead</text><text x="725" y="301">(alpha-beta, depth 2)</text><text x="920" y="285">update Q on every</text><text x="920" y="301">move of the path</text></g>
+<text x="1015" y="212" text-anchor="end" font-size="12">search, repeated 800 times (about 6 s in the browser)</text>
+<g stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"><line x1="200" y1="65" x2="228" y2="65"/><line x1="400" y1="65" x2="428" y2="65"/><line x1="430" y1="275" x2="448" y2="275"/><line x1="620" y1="275" x2="638" y2="275"/><line x1="810" y1="275" x2="828" y2="275"/><line x1="925" y1="190" x2="925" y2="103"/><line x1="560" y1="100" x2="705" y2="232"/></g>
+<path d="M920 315V350H345V318" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)"/>
+<line x1="480" y1="100" x2="360" y2="232" stroke="var(--madder)" stroke-width="3" marker-end="url(#ahr)"/>
+<g font-size="12"><text x="405" y="150" text-anchor="end" fill="var(--madder)" font-weight="700">P: which moves to try</text><text x="405" y="166" text-anchor="end" fill="var(--madder)">carries all the measured gain</text><text x="650" y="150" text-anchor="start">v: half of each leaf's value</text><text x="650" y="166" text-anchor="start">adds nothing measurable</text><text x="935" y="150" text-anchor="start">after 800</text><text x="630" y="370">next simulation</text></g>
+<g font-size="12" text-anchor="start" opacity=".8"><text x="30" y="240">Runs in the player's</text><text x="30" y="256">browser, in its own</text><text x="30" y="272">Web Worker: no server,</text><text x="30" y="288">no cost per game.</text></g>
+</g></svg></div>
+<figcaption>One move. The network is asked once per new position; its move opinions P decide where the search looks, and the look-ahead plus the visit counts decide the move.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="improve">
+<div class="wrap">
+<h2>Where to improve, by what was measured</h2>
+<p>Each row is one box of the flow above, with the experiment that already tested it. Scores are against Hard, 100 games each, on training rulesets unless marked held-out.</p>
+<div class="levers">
+<div class="lev hi"><p class="tag">Measure first</p><h3>Generalization</h3><p>Is the network playing chess or remembering rulesets? K3 has only been measured on training rulesets. The network alone on held-out rulesets: 19.0% at 400 simulations (CI 12.5–27.8%).</p><p class="next"><b>Next:</b> Run K3 vs Hard on held-out rulesets. Every other row depends on this number.</p></div>
+<div class="lev hi"><p class="tag">Biggest lever</p><h3>Network policy (P)</h3><p>Remove it and the AI drops from 37.5% to 9.0% (CI 4.8–16.2%). Model v3 picks the teacher's exact move 35.2% of the time, and its training loss is 0.45 below its validation loss: it is starting to memorize.</p><p class="next"><b>Next:</b> Train on more positions: 557,530 depth-4 positions are already generated and unused. Then a wider network if memorizing stops.</p></div>
+<div class="lev"><p class="tag">Adds nothing yet</p><h3>Network value (v)</h3><p>Remove it: 37.5% → 37.0%. Model v4 learned value from the teacher's scores instead of game results: 34.0%, no gain.</p><p class="next"><b>Next:</b> Leave it for now. The longer-term idea is a learned evaluation inside alpha-beta (NNUE-style) instead of the value head.</p></div>
+<div class="lev"><p class="tag">Small and costly</p><h3>Simulations</h3><p>400 → 800 simulations: 37.5% → 43.5% (CI 34.2–53.3%), not significant, and twice the time per move (about 6 s now).</p><p class="next"><b>Next:</b> Only worth more once the search is faster; players will not wait much longer.</p></div>
+<div class="lev"><p class="tag">Enables the row above</p><h3>Speed</h3><p>Profiled: 75% of the search time was the look-ahead at the leaves (before the 2.2× speed-up). Faster code means more simulations in the same 6 s.</p><p class="next"><b>Next:</b> Profile the fast version again before optimizing anything.</p></div>
+<div class="lev"><p class="tag">Tried, no gain</p><h3>Look-ahead depth</h3><p>Depth 3 instead of 2 at each leaf: 36.5% vs 37.5%, twice as slow.</p><p class="next"><b>Next:</b> Drop.</p></div>
+<div class="lev"><p class="tag">Tried, no gain</p><h3>Teacher and self-play</h3><p>A stronger teacher (depth 4 instead of 2, models v1 → v3) and one round of self-play (v2) did not make the network alone stronger.</p><p class="next"><b>Next:</b> Revisit self-play only with the full search (K3) as the player, which is far stronger than v1 was.</p></div>
+
+</div>
+<p class="note" style="margin-top:14px">Rule for every change: tune only on training rulesets, keep held-out rulesets for the final check, and ship only when the arena shows a significant gain. Sources: <code>ml/README.md</code> and <code>docs/project-journal.md</code>.</p>
+</div>
+</section>
+<section class="band alt" id="inputs">
+<div class="wrap">
+<h2>What the network reads: 19 layers of 8×8 squares</h2>
+<p>The network never sees pictures. It gets 19 grids of 0s and 1s, 1,216 numbers in all. The board is always turned so the side to move plays up the page, which is why these grids are flipped when Black is to move. Grids 13 to 18 hold the day's rules: on each square, how the piece standing there moves. That is how one network can play rulesets it never trained on.</p>
+<div class="planes" id="planes"></div>
+</div>
+</section>
+
+<section class="band" id="network">
+<div class="wrap">
+<h2>The network’s structure, and where its 463,427 numbers live</h2>
+<p>A residual network (ResNet): each block looks at every 3×3 patch of the board, 64 features at a time, and adds what it finds to what it already knew. Almost all the numbers sit in the six blocks. Each one is a 32-bit decimal number with no unit; on its own it means nothing, only together do they encode a sense of good moves.</p>
+<figure class="fig">
+<div class="scroll"><svg role="img" aria-label="Network structure: 19 input planes go through a 3 by 3 convolution stem and six residual blocks of 64 channels, then split into a policy head that gives one score per from-to square pair, 4,096 in all, and a value head that gives one number between minus one and plus one. Each residual block adds two convolutions' correction to its input through a skip connection." viewBox="0 0 1030 460" class="diagram">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-size="13" text-anchor="middle" fill="currentColor">
+<rect x="10" y="95" width="120" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="70.0" y="117.0" font-weight="700">Input</text><text x="70.0" y="134.0" font-size="11.5" opacity=".75">19 × 8 × 8</text><text x="70.0" y="151.0" font-size="11.5" opacity=".75">0s and 1s</text><rect x="160" y="95" width="150" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="235.0" y="117.0" font-weight="700">Stem</text><text x="235.0" y="134.0" font-size="11.5" opacity=".75">conv 3×3, 19 → 64</text><text x="235.0" y="151.0" font-size="11.5" opacity=".75">batch norm, ReLU</text><rect x="340" y="95" width="150" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5" stroke="var(--madder)" stroke-width="2.5"/><text x="415.0" y="117.0" font-weight="700">Residual block</text><text x="415.0" y="134.0" font-size="11.5" opacity=".75">× 6, 64 channels</text><text x="415.0" y="151.0" font-size="11.5" opacity=".75">out: 64 × 8 × 8</text><rect x="560" y="20" width="140" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="630.0" y="42.0" font-weight="700">Policy head</text><text x="630.0" y="59.0" font-size="11.5" opacity=".75">conv 1×1, 64 → 64</text><text x="630.0" y="76.0" font-size="11.5" opacity=".75">out: 64 × 8 × 8</text><rect x="730" y="20" width="140" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="800.0" y="42.0" font-weight="700">Read as</text><text x="800.0" y="59.0" font-size="11.5" opacity=".75">(from, to) pairs</text><text x="800.0" y="76.0" font-size="11.5" opacity=".75">64 × 64 = 4,096 scores</text><rect x="900" y="20" width="120" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="960.0" y="42.0" font-weight="700">Softmax</text><text x="960.0" y="59.0" font-size="11.5" opacity=".75">legal moves only</text><text x="960.0" y="76.0" font-size="11.5" opacity=".75">→ P (in the engine)</text><rect x="560" y="170" width="140" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="630.0" y="192.0" font-weight="700">Value head</text><text x="630.0" y="209.0" font-size="11.5" opacity=".75">conv 1×1, 64 → 1</text><text x="630.0" y="226.0" font-size="11.5" opacity=".75">BN, ReLU → 64</text><rect x="730" y="170" width="140" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="800.0" y="200.5" font-weight="700">Fully connected</text><text x="800.0" y="217.5" font-size="11.5" opacity=".75">64 → 64, ReLU</text><rect x="900" y="170" width="120" height="70" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="960.0" y="192.0" font-weight="700">Fully connected</text><text x="960.0" y="209.0" font-size="11.5" opacity=".75">64 → 1, tanh</text><text x="960.0" y="226.0" font-size="11.5" opacity=".75">→ v, from −1 to +1</text>
+<g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ah2)">
+<line x1="130" y1="130" x2="158" y2="130"/><line x1="310" y1="130" x2="338" y2="130"/>
+<path d="M490 120C525 120 525 55 558 55"/><path d="M490 140C525 140 525 205 558 205"/>
+<line x1="700" y1="55" x2="728" y2="55"/><line x1="870" y1="55" x2="898" y2="55"/>
+<line x1="700" y1="205" x2="728" y2="205"/><line x1="870" y1="205" x2="898" y2="205"/>
+<line x1="365" y1="385" x2="388" y2="385"/><line x1="490" y1="385" x2="513" y2="385"/><line x1="615" y1="385" x2="638" y2="385"/><line x1="740" y1="385" x2="763" y2="385"/><line x1="835" y1="385" x2="854" y2="385"/><line x1="884" y1="385" x2="903" y2="385"/><line x1="980" y1="385" x2="1005" y2="385"/>
+<path d="M375 385V328H870V369"/>
+</g>
+<line x1="415" y1="165" x2="415" y2="300" stroke="currentColor" stroke-dasharray="4 4"/>
+<rect x="340" y="300" width="680" height="140" rx="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="1008" y="320" text-anchor="end" font-size="12">inside one block</text>
+<text x="350" y="390" text-anchor="start" font-size="12" font-weight="700">in</text><text x="1010" y="390" text-anchor="start" font-size="12" font-weight="700">out</text>
+<rect x="390" y="360" width="100" height="50" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="440.0" y="380.5" font-weight="700">conv 3×3</text><text x="440.0" y="397.5" font-size="11.5" opacity=".75">64 → 64</text><rect x="515" y="360" width="100" height="50" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="565.0" y="380.5" font-weight="700">batch norm</text><text x="565.0" y="397.5" font-size="11.5" opacity=".75">ReLU</text><rect x="640" y="360" width="100" height="50" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="690.0" y="380.5" font-weight="700">conv 3×3</text><text x="690.0" y="397.5" font-size="11.5" opacity=".75">64 → 64</text><rect x="765" y="360" width="70" height="50" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="800.0" y="380.5" font-weight="700">batch</text><text x="800.0" y="397.5" font-size="11.5" opacity=".75">norm</text><rect x="905" y="360" width="75" height="50" rx="8" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/><text x="942.5" y="389.0" font-weight="700">ReLU</text>
+<circle cx="869" cy="385" r="15" fill="var(--bg)" stroke="var(--madder)" stroke-width="2"/><text x="869" y="390" font-size="18" font-weight="700" fill="var(--madder)">+</text>
+<text x="620" y="320" font-size="12" fill="var(--madder)">skip connection: keep the input, add a correction to it</text>
+<g font-size="12" text-anchor="start" opacity=".85"><text x="10" y="330">One block holds</text><text x="10" y="347">2 × (64 × 64 × 3 × 3) = 73,728</text><text x="10" y="364">filter weights, plus 256</text><text x="10" y="381">batch-norm numbers.</text><text x="10" y="410">Six blocks: 443,904,</text><text x="10" y="427">96% of the network.</text></g>
+</g></svg></div>
+<figcaption>Structure of the network (<code>ml/train/model.py</code>). The policy head's trick: its 64 output channels are the 64 destination squares, read at each of the 64 starting squares, so it scores every (from, to) pair at once. Every square stays 8 × 8 all the way through; nothing is shrunk, so each layer sees the whole board grid.</figcaption>
+</figure>
+<div class="layers" id="layers"></div>
+<p class="total">463,427</p>
+<p class="note">numbers in total, 1.9 MB as a file. Counted from the layer sizes in <code>ml/train/model.py</code>.</p>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap two">
+<div>
+<h2>Two opinions on how a position stands</h2>
+<p>Whenever the search reaches a new position, it asks two judges how good it is for the side to move, from −1 (lost) to +1 (won), and takes the average: half the network's guess, half a short look-ahead of two moves using hand-written material counting. Here are both opinions on the starting position you chose above.</p>
+<div class="scale" id="scale"></div>
+<div class="ends"><span>−1 side to move loses</span><span>+1 side to move wins</span></div>
+</div>
+<div>
+<h2>How the search picks what to try next</h2>
+<p>Each simulation walks down the tree, at every step taking the move with the highest score:</p>
+<p class="formula">Q + 1.5 · P · √N ⁄ (1 + n)</p>
+<dl>
+<dt>Q</dt><dd>how well this move has done so far in the simulations</dd>
+<dt>P</dt><dd>the network's first opinion of the move (the saffron bars)</dd>
+<dt>N, n</dt><dd>visits to the position, and to this move</dd>
+</dl>
+<p style="margin-top:12px">Early on, P dominates, so the search follows the network. As visits pile up, the second term shrinks and Q, the measured result, takes over. That is when the search can overrule the network, as in the first position.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="results">
+<div class="wrap">
+<h2>Does each part matter? Measured against the Hard bot</h2>
+<p>100 games per row, on training rulesets, score = wins + half the draws. The bar marks the score, the grey band its 95% confidence interval; the dashed line is an even match. Removing the network's move opinion (policy) collapses the AI; removing its position judgement (value) changes nothing measurable.</p>
+<div id="results"></div>
+<p class="note" style="margin-top:12px">No setting is significantly above Hard yet: every interval crosses or stays left of 50%. These were measured only on training rulesets; the held-out rulesets are still to be tested. Source: <code>ml/README.md</code>.</p>
+</div>
+</section>
+</main>
+
+<footer class="band alt"><div class="wrap">Brainrot Chess, AI Level 1 (model K3). Positions: Medium bot vs Medium bot on random training rulesets. Data made with <code>ml/src/explainer-data.ts</code>.</div></footer>
+
+<script>
+{
+const D = {"a":{"board":"RNBQKBN..P..PPP........RP..P...Pp.Pp...pr......r.pp.ppp..nbqkbn.","turn":"b","rules":{"p":"p","n":"k","b":"p","r":"r","q":"r","k":"n"},"planes":["0000000001101110000000001001000100000000000000000000000000000000","0100001000000000000000000000000000000000000000000000000000000000","0010010000000000000000000000000000000000000000000000000000000000","0000000000000000100000010000000000000000000000000000000000000000","0001000000000000000000000000000000000000000000000000000000000000","0000100000000000000000000000000000000000000000000000000000000000","0000000000000000000000000010000010010001000000000100111000000000","0000000000000000000000000000000000000000000000000000000001000010","0000000000000000000000000000000000000000000000000000000000100100","0000000000000000000000000000000000000000000000010000000010000000","0000000000000000000000000000000000000000000000000000000000010000","0000000000000000000000000000000000000000000000000000000000001000","0010010001101110000000001011000110010001000000000100111000100100","0000100000000000000000000000000000000000000000000000000000001000","0000000000000000000000000000000000000000000000000000000000000000","0001000000000000100000010000000000000000000000010000000010010000","0000000000000000000000000000000000000000000000000000000000000000","0100001000000000000000000000000000000000000000000000000001000010","0111111001101110000000000000000000000000000000000100111011111110"],"value":-0.2515,"abValue":-0.0997,"moves":[{"m":"40-41","from":40,"to":41,"p":0.01863,"capture":false},{"m":"40-42","from":40,"to":42,"p":0.03585,"capture":false},{"m":"40-43","from":40,"to":43,"p":0.02283,"capture":false},{"m":"40-44","from":40,"to":44,"p":0.0438,"capture":false},{"m":"40-45","from":40,"to":45,"p":0.01228,"capture":false},{"m":"40-46","from":40,"to":46,"p":0.02937,"capture":false},{"m":"40-48","from":40,"to":48,"p":0.00066,"capture":false},{"m":"40-56","from":40,"to":56,"p":0.00058,"capture":false},{"m":"47-46","from":47,"to":46,"p":0.11342,"capture":false},{"m":"47-45","from":47,"to":45,"p":0.04375,"capture":false},{"m":"47-44","from":47,"to":44,"p":0.14686,"capture":false},{"m":"47-43","from":47,"to":43,"p":0.02499,"capture":false},{"m":"47-42","from":47,"to":42,"p":0.03984,"capture":false},{"m":"47-41","from":47,"to":41,"p":0.01163,"capture":false},{"m":"47-55","from":47,"to":55,"p":0.0002,"capture":false},{"m":"47-63","from":47,"to":63,"p":0.00028,"capture":false},{"m":"49-41","from":49,"to":41,"p":0.06026,"capture":false},{"m":"49-33","from":49,"to":33,"p":0.00247,"capture":false},{"m":"50-42","from":50,"to":42,"p":0.05715,"capture":false},{"m":"52-44","from":52,"to":44,"p":0.02869,"capture":false},{"m":"52-36","from":52,"to":36,"p":0.01957,"capture":false},{"m":"53-45","from":53,"to":45,"p":0.01748,"capture":false},{"m":"53-37","from":53,"to":37,"p":0.04843,"capture":false},{"m":"54-46","from":54,"to":46,"p":0.06184,"capture":false},{"m":"54-38","from":54,"to":38,"p":0.03486,"capture":false},{"m":"57-56","from":57,"to":56,"p":0.00084,"capture":false},{"m":"57-48","from":57,"to":48,"p":0.00696,"capture":false},{"m":"59-51","from":59,"to":51,"p":0.0082,"capture":false},{"m":"59-43","from":59,"to":43,"p":0.1046,"capture":false},{"m":"60-45","from":60,"to":45,"p":0.00005,"capture":false},{"m":"62-63","from":62,"to":63,"p":0.00013,"capture":false},{"m":"62-55","from":62,"to":55,"p":0.00349,"capture":false}],"runs":[{"sims":8,"visits":{"40-44":1,"47-46":1,"47-44":1,"49-41":1,"50-42":1,"53-37":1,"54-46":1,"59-43":1}},{"sims":16,"visits":{"40-42":1,"40-44":1,"40-46":1,"47-46":1,"47-45":1,"47-44":2,"47-42":1,"49-41":1,"50-42":1,"52-44":1,"53-37":1,"54-46":2,"54-38":1,"59-43":1}},{"sims":32,"visits":{"40-41":1,"40-42":2,"40-43":1,"40-44":2,"40-45":1,"40-46":1,"47-46":2,"47-45":2,"47-44":3,"47-43":1,"47-42":2,"47-41":1,"49-41":1,"50-42":2,"52-44":1,"52-36":1,"53-45":1,"53-37":3,"54-46":2,"54-38":1,"59-43":1}},{"sims":64,"visits":{"40-41":1,"40-42":3,"40-43":1,"40-44":3,"40-45":2,"40-46":1,"40-48":1,"40-56":1,"47-46":3,"47-45":3,"47-44":7,"47-43":1,"47-42":3,"47-41":1,"47-55":1,"47-63":1,"49-41":3,"49-33":1,"50-42":6,"52-44":2,"52-36":1,"53-45":1,"53-37":5,"54-46":3,"54-38":1,"57-56":1,"57-48":1,"59-51":1,"59-43":3,"62-63":1,"62-55":1}},{"sims":128,"visits":{"40-41":1,"40-42":9,"40-43":1,"40-44":6,"40-45":4,"40-46":2,"40-48":1,"40-56":1,"47-46":6,"47-45":5,"47-44":17,"47-43":1,"47-42":8,"47-41":1,"47-55":1,"47-63":4,"49-41":5,"49-33":1,"50-42":12,"52-44":5,"52-36":1,"53-45":4,"53-37":10,"54-46":4,"54-38":2,"57-56":1,"57-48":2,"59-51":2,"59-43":7,"60-45":1,"62-63":2,"62-55":1}},{"sims":256,"visits":{"40-41":1,"40-42":30,"40-43":1,"40-44":9,"40-45":6,"40-46":3,"40-48":1,"40-56":2,"47-46":10,"47-45":14,"47-44":31,"47-43":10,"47-42":13,"47-41":1,"47-55":1,"47-63":4,"49-41":7,"49-33":1,"50-42":40,"52-44":13,"52-36":1,"53-45":5,"53-37":15,"54-46":10,"54-38":2,"57-56":1,"57-48":6,"59-51":4,"59-43":10,"60-45":1,"62-63":2,"62-55":1}},{"sims":400,"visits":{"40-41":1,"40-42":57,"40-43":1,"40-44":17,"40-45":8,"40-46":6,"40-48":2,"40-56":2,"47-46":15,"47-45":17,"47-44":37,"47-43":12,"47-42":20,"47-41":1,"47-55":1,"47-63":4,"49-41":9,"49-33":1,"50-42":85,"52-44":14,"52-36":1,"53-45":6,"53-37":19,"54-46":12,"54-38":3,"57-56":2,"57-48":24,"59-51":5,"59-43":13,"60-45":1,"62-63":2,"62-55":2}},{"sims":800,"visits":{"40-41":1,"40-42":89,"40-43":16,"40-44":24,"40-45":8,"40-46":7,"40-48":3,"40-56":2,"47-46":34,"47-45":24,"47-44":70,"47-43":25,"47-42":34,"47-41":24,"47-55":1,"47-63":4,"49-41":15,"49-33":1,"50-42":238,"52-44":16,"52-36":2,"53-45":9,"53-37":23,"54-46":22,"54-38":3,"57-56":2,"57-48":70,"59-51":6,"59-43":21,"60-45":2,"62-63":2,"62-55":2}}]},"b":{"board":"RNBQKBNRP..qPP.P................................ppn.ppPpr.b.kbnr","turn":"w","rules":{"p":"r","n":"q","b":"n","r":"n","q":"r","k":"b"},"planes":["0000000010001101000000000000000000000000000000000000001000000000","0100001000000000000000000000000000000000000000000000000000000000","0010010000000000000000000000000000000000000000000000000000000000","1000000100000000000000000000000000000000000000000000000000000000","0001000000000000000000000000000000000000000000000000000000000000","0000100000000000000000000000000000000000000000000000000000000000","0000000000000000000000000000000000000000000000001100110100000000","0000000000000000000000000000000000000000000000000010000000000010","0000000000000000000000000000000000000000000000000000000000100100","0000000000000000000000000000000000000000000000000000000010000001","0000000000010000000000000000000000000000000000000000000000000000","0000000000000000000000000000000000000000000000000000000000001000","0000000000000000000000000000000000000000000000000000000000000000","1010010100000000000000000000000000000000000000000000000010100101","0000100000000000000000000000000000000000000000000000000000001000","0001000010011101000000000000000000000000000000001100111100000000","0100001000000000000000000000000000000000000000000010000000000010","0000000000000000000000000000000000000000000000000000000000000000","1111111110001101000000000000000000000000000000001100110110101111"],"value":0.6482,"abValue":0.9904,"moves":[{"m":"0-17","from":0,"to":17,"p":0.00018,"capture":false},{"m":"0-10","from":0,"to":10,"p":0.00029,"capture":false},{"m":"1-10","from":1,"to":10,"p":0.00015,"capture":false},{"m":"1-19","from":1,"to":19,"p":0.00075,"capture":false},{"m":"1-28","from":1,"to":28,"p":0.00042,"capture":false},{"m":"1-37","from":1,"to":37,"p":0.0007,"capture":false},{"m":"1-46","from":1,"to":46,"p":0.0007,"capture":false},{"m":"1-55","from":1,"to":55,"p":0.00522,"capture":true},{"m":"1-9","from":1,"to":9,"p":0.00013,"capture":false},{"m":"1-17","from":1,"to":17,"p":0.00042,"capture":false},{"m":"1-25","from":1,"to":25,"p":0.00093,"capture":false},{"m":"1-33","from":1,"to":33,"p":0.00539,"capture":false},{"m":"1-41","from":1,"to":41,"p":0.00027,"capture":false},{"m":"1-49","from":1,"to":49,"p":0.00281,"capture":true},{"m":"2-19","from":2,"to":19,"p":0.00094,"capture":false},{"m":"2-17","from":2,"to":17,"p":0.00006,"capture":false},{"m":"3-11","from":3,"to":11,"p":0.16337,"capture":true},{"m":"4-11","from":4,"to":11,"p":0.00439,"capture":true},{"m":"5-22","from":5,"to":22,"p":0.00002,"capture":false},{"m":"5-11","from":5,"to":11,"p":0.00838,"capture":true},{"m":"5-20","from":5,"to":20,"p":0.00019,"capture":false},{"m":"6-14","from":6,"to":14,"p":0.00014,"capture":false},{"m":"6-22","from":6,"to":22,"p":0.00008,"capture":false},{"m":"6-30","from":6,"to":30,"p":0.00029,"capture":false},{"m":"6-38","from":6,"to":38,"p":0.0006,"capture":false},{"m":"6-46","from":6,"to":46,"p":0.00027,"capture":false},{"m":"7-22","from":7,"to":22,"p":0.00011,"capture":false},{"m":"8-9","from":8,"to":9,"p":0.00233,"capture":false},{"m":"8-10","from":8,"to":10,"p":0.00008,"capture":false},{"m":"8-11","from":8,"to":11,"p":0.32382,"capture":true},{"m":"8-16","from":8,"to":16,"p":0.00023,"capture":false},{"m":"8-24","from":8,"to":24,"p":0.00005,"capture":false},{"m":"8-32","from":8,"to":32,"p":0.00004,"capture":false},{"m":"8-40","from":8,"to":40,"p":0.00095,"capture":false},{"m":"8-48","from":8,"to":48,"p":0.01396,"capture":true},{"m":"12-20","from":12,"to":20,"p":0.00012,"capture":false},{"m":"12-28","from":12,"to":28,"p":0.00005,"capture":false},{"m":"12-36","from":12,"to":36,"p":0.00037,"capture":false},{"m":"12-44","from":12,"to":44,"p":0.00022,"capture":false},{"m":"12-52","from":12,"to":52,"p":0.05152,"capture":true},{"m":"13-14","from":13,"to":14,"p":0.00004,"capture":false},{"m":"13-21","from":13,"to":21,"p":0.00025,"capture":false},{"m":"13-29","from":13,"to":29,"p":0.00005,"capture":false},{"m":"13-37","from":13,"to":37,"p":0.00018,"capture":false},{"m":"13-45","from":13,"to":45,"p":0.00013,"capture":false},{"m":"13-53","from":13,"to":53,"p":0.29248,"capture":true},{"m":"15-14","from":15,"to":14,"p":0.0001,"capture":false},{"m":"15-23","from":15,"to":23,"p":0.00017,"capture":false},{"m":"15-31","from":15,"to":31,"p":0.00005,"capture":false},{"m":"15-39","from":15,"to":39,"p":0.00008,"capture":false},{"m":"15-47","from":15,"to":47,"p":0.00122,"capture":false},{"m":"15-55","from":15,"to":55,"p":0.10489,"capture":true},{"m":"54-55","from":54,"to":55,"p":0.00046,"capture":true},{"m":"54-53","from":54,"to":53,"p":0.0039,"capture":true},{"m":"54-62","from":54,"to":62,"p":0.00489,"capture":true},{"m":"54-46","from":54,"to":46,"p":0.00001,"capture":false},{"m":"54-38","from":54,"to":38,"p":0.00001,"capture":false},{"m":"54-30","from":54,"to":30,"p":0.00001,"capture":false},{"m":"54-22","from":54,"to":22,"p":0.00016,"capture":false},{"m":"54-14","from":54,"to":14,"p":0,"capture":false}],"runs":[{"sims":8,"visits":{"1-33":1,"3-11":1,"5-11":1,"8-11":1,"8-48":1,"12-52":1,"13-53":1,"15-55":1}},{"sims":16,"visits":{"1-33":1,"3-11":3,"5-11":2,"8-11":4,"8-48":1,"12-52":2,"13-53":2,"15-55":1}},{"sims":32,"visits":{"1-33":1,"3-11":6,"5-11":4,"8-11":10,"8-48":1,"12-52":2,"13-53":7,"15-55":1}},{"sims":64,"visits":{"1-33":1,"3-11":10,"5-11":7,"8-11":22,"8-48":1,"12-52":4,"13-53":15,"15-55":4}},{"sims":128,"visits":{"1-55":1,"1-33":1,"3-11":17,"4-11":1,"5-11":7,"8-11":69,"8-48":1,"12-52":6,"13-53":17,"15-55":6,"54-53":1,"54-62":1}},{"sims":256,"visits":{"1-55":1,"1-33":1,"3-11":18,"4-11":3,"5-11":7,"8-11":193,"8-48":1,"12-52":6,"13-53":18,"15-55":6,"54-53":1,"54-62":1}},{"sims":400,"visits":{"1-55":1,"1-33":1,"3-11":18,"4-11":3,"5-11":7,"8-11":337,"8-48":1,"12-52":6,"13-53":18,"15-55":6,"54-53":1,"54-62":1}},{"sims":800,"visits":{"0-10":1,"1-19":1,"1-28":1,"1-37":1,"1-46":1,"1-55":1,"1-17":1,"1-25":1,"1-33":1,"1-49":1,"2-19":1,"3-11":25,"4-11":3,"5-11":9,"6-30":1,"6-38":1,"8-9":1,"8-11":697,"8-40":1,"8-48":1,"12-36":1,"12-52":9,"13-53":26,"15-47":1,"15-55":9,"54-55":1,"54-53":1,"54-62":2}}]}};
+const POS = {
+  a: { d: D.a, story: (s) => s <= 5
+    ? 'With few simulations the search mostly follows the network, whose favourite is the rook move.'
+    : 'Once results pile up, a quieter pawn move proves sturdier. The search now prefers it, against the network\u2019s first opinion.' },
+  b: { d: D.b, story: (s) => s === 0
+    ? 'The network already likes capturing the queen, but it is only 32% sure.'
+    : 'Every extra simulation confirms it: the capture keeps winning in the look-ahead, and soon takes almost every visit.' },
+};
+const STEPS = [0, 8, 16, 32, 64, 128, 256, 400, 800];
+const GLYPH = { k: '\u265A', q: '\u265B', r: '\u265C', b: '\u265D', n: '\u265E', p: '\u265F' };
+const NAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+const sqName = (s) => 'abcdefgh'[s % 8] + (Math.floor(s / 8) + 1);
+const $ = (id) => document.getElementById(id);
+let st = { pos: 'a', step: 0 };
+let timer = null;
+
+function boardHtml(d) {
+  let h = '';
+  for (let row = 0; row < 8; row++) for (let f = 0; f < 8; f++) {
+    const s = (7 - row) * 8 + f, c = d.board[s];
+    const light = (row + f) % 2 === 0;
+    const pc = c === '.' ? '' : `<span class="pc ${c === c.toUpperCase() ? 'w' : 'b'}">${GLYPH[c.toLowerCase()]}\uFE0E</span>`;
+    const fl = row === 7 ? `<span class="coord f">${'abcdefgh'[f]}</span>` : '';
+    const rk = f === 0 ? `<span class="coord r">${8 - row}</span>` : '';
+    h += `<div class="sq ${light ? 'l' : 'd'}">${pc}${fl}${rk}</div>`;
+  }
+  return h + '<svg class="arrows" id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>';
+}
+
+function shares(d, step) {
+  const by = Object.fromEntries(d.moves.map((m) => [m.m, { ...m, v: 0 }]));
+  if (step > 0) {
+    const run = d.runs[step - 1], tot = Object.values(run.visits).reduce((a, b) => a + b, 0);
+    for (const [k, n] of Object.entries(run.visits)) if (by[k]) { by[k].v = n / tot; by[k].n = n; }
+  }
+  return Object.values(by);
+}
+
+function arrow(m, w, best) {
+  const xy = (s) => [s % 8 + 0.5, 7 - Math.floor(s / 8) + 0.5];
+  const [x1, y1] = xy(m.from), [x2, y2] = xy(m.to);
+  const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+  const head = 0.32 + w, ex = x2 - ux * head, ey = y2 - uy * head;
+  const col = best ? 'var(--madder)' : 'var(--indigo)';
+  const px = -uy * (head * 0.6), py = ux * (head * 0.6);
+  return `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="${w}" stroke-linecap="round" opacity=".85"/>` +
+    `<polygon points="${x2},${y2} ${ex + px},${ey + py} ${ex - px},${ey - py}" fill="${col}" opacity=".85"/>`;
+}
+
+function render() {
+  const P = POS[st.pos], d = P.d, step = st.step;
+  for (const k of ['a', 'b']) $('pos-' + k).setAttribute('aria-pressed', String(k === st.pos));
+  if ($('board').dataset.pos !== st.pos) {
+    $('board').innerHTML = boardHtml(d);
+    $('board').dataset.pos = st.pos;
+    $('rules').innerHTML = `<span>${d.turn === 'w' ? 'White' : 'Black'} to move. Today\u2019s rules:</span>` +
+      Object.entries(d.rules).map(([p, mv]) => `<span><b>${GLYPH[p]}\uFE0E</b> ${p === mv ? 'normal' : 'moves like a ' + NAME[mv]}</span>`).join('');
+    renderPlanes(d); renderScale(d);
+  }
+  const all = shares(d, step);
+  const metric = (m) => (step === 0 ? m.p : m.v);
+  const top = all.slice().sort((a, b) => metric(b) - metric(a) || b.p - a.p);
+  const show = top.slice(0, 6), bestKey = top[0].m;
+  $('sims').value = String(step);
+  $('readout').textContent = step === 0 ? 'Network only, before any search' : `${STEPS[step]} simulations`;
+  $('story').textContent = P.story(step);
+  $('arrows').innerHTML = top.slice(0, 5).reverse().map((m) => arrow(m, 0.05 + 0.26 * Math.sqrt(metric(m)), m.m === bestKey)).join('');
+  $('moves').innerHTML = show.map((m) => {
+    const piece = d.board[m.from].toLowerCase();
+    const label = `<i>${GLYPH[piece]}\uFE0E</i> ${sqName(m.from)}${m.capture ? '\u00D7' : '\u2013'}${sqName(m.to)}`;
+    return `<div class="mv${m.m === bestKey ? ' best' : ''}"><span class="name">${label}</span>` +
+      `<div class="bar p"><i style="width:${(m.p * 100).toFixed(1)}%"></i></div><span class="pct">${(m.p * 100).toFixed(0)}%</span>` +
+      `<div class="bar v"><i style="width:${(m.v * 100).toFixed(1)}%"></i></div><span class="pct">${step ? (m.n ?? 0) : '\u2013'}</span></div>`;
+  }).join('') + `<p class="note">Right column: the network's percentage, then the number of visits. ${d.moves.length} legal moves in all.</p>`;
+  window.claude?.hot?.snapshot?.(() => ({ pos: st.pos, step: st.step }));
+}
+
+const PLANE_LABELS = [
+  ...'pnbrqk'.split('').map((p) => ['My', p, 'var(--indigo)']),
+  ...'pnbrqk'.split('').map((p) => ['Their', p, 'var(--madder)']),
+  ...'pnbrqk'.split('').map((p) => ['Moves like', p, 'var(--saffron)']),
+  ['Has not moved yet', null, 'var(--muted)'],
+];
+function renderPlanes(d) {
+  const groups = { 0: 'The side to move\u2019s pieces', 6: 'The other side\u2019s pieces', 12: 'How the piece on each square moves today', 18: 'Extra' };
+  $('planes').innerHTML = d.planes.map((bits, k) => {
+    const [kind, p, c] = PLANE_LABELS[k];
+    const cap = p ? `${k + 1}. ${kind} ${NAME[p]}${kind === 'Moves like' ? '' : 's'}` : `${k + 1}. ${kind}`;
+    let cells = '';
+    for (let row = 0; row < 8; row++) for (let f = 0; f < 8; f++) cells += `<i class="${bits[(7 - row) * 8 + f] === '1' ? 'on' : ''}"></i>`;
+    return (groups[k] ? `<p class="grp">${groups[k]}</p>` : '') + `<figure class="plane" style="--c:${c};margin:0"><div class="g">${cells}</div><figcaption>${cap}</figcaption></figure>`;
+  }).join('');
+}
+
+function renderScale(d) {
+  const mix = 0.5 * d.value + 0.5 * d.abValue;
+  const at = (v) => `${((v + 1) / 2 * 100).toFixed(1)}%`;
+  const items = [['Network', d.value, ''], ['Look-ahead', d.abValue, ''], ['Average used', mix, ' mix']];
+  $('scale').innerHTML = items.map(([n, v, c]) =>
+    `<div class="op${c}"><b>${n}</b><div class="t"><i style="left:${at(v)}"></i></div><span>${v >= 0 ? '+' : '\u2212'}${Math.abs(v).toFixed(2)}</span></div>`).join('');
+}
+
+const LAYERS = [
+  ['Input', '19 grids of 8\u00D78, read in, not learned', 0],
+  ['Stem', 'one 3\u00D73 convolution, 19 \u2192 64 features', 11072],
+  ['6 residual blocks', 'two 3\u00D73 convolutions each, 64 features', 443904],
+  ['Policy head', 'one score per (from, to) square pair: 4,096 outputs', 4160],
+  ['Value head', 'one number from \u22121 to +1', 4291],
+];
+$('layers').innerHTML = LAYERS.map(([n, s, c]) =>
+  `<div class="layer"><div><b>${n}</b><small>${s}</small></div><div class="bar v"><i style="width:${(c / 443904 * 100).toFixed(2)}%"></i></div><span class="num">${c.toLocaleString('en-US')}</span></div>`).join('');
+
+const RES = [
+  ['Full AI, 800 simulations (K3)', 43.5, 34.2, 53.3, '31 / 25 / 44', true],
+  ['Full AI, 400 simulations', 37.5, 28.6, 47.3, '22 / 31 / 47'],
+  ['Without the network\u2019s value', 37.0, 28.2, 46.8, '19 / 36 / 45'],
+  ['Without the network\u2019s policy', 9.0, 4.8, 16.2, '3 / 12 / 85'],
+  ['Without both', 14.5, 8.9, 22.7, '4 / 21 / 75'],
+];
+$('results').innerHTML = RES.map(([n, s, lo, hi, wdl, h]) =>
+  `<div class="res${h ? ' hi' : ''}"><span>${n}</span><div class="track"><span class="even"></span><span class="ci" style="left:${lo}%;width:${hi - lo}%"></span><span class="pt" style="left:${s}%"></span></div>` +
+  `<span class="num"><b>${s.toFixed(1)}%</b><br>${lo}\u2013${hi}%, W/D/L ${wdl}</span></div>`).join('');
+
+function stop() { clearInterval(timer); timer = null; $('play').textContent = 'Play'; }
+$('play').addEventListener('click', () => {
+  if (timer) return stop();
+  if (st.step === 8) st.step = 0;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { st.step = 8; render(); return; }
+  $('play').textContent = 'Pause';
+  timer = setInterval(() => { st.step++; render(); if (st.step >= 8) stop(); }, 1000);
+  st.step++; render();
+});
+$('sims').addEventListener('input', (e) => { stop(); st.step = Number(e.target.value); render(); });
+for (const k of ['a', 'b']) $('pos-' + k).addEventListener('click', () => { stop(); st = { pos: k, step: 0 }; render(); });
+
+const start = (saved) => { if (saved && POS[saved.pos]) st = { pos: saved.pos, step: Math.min(8, Math.max(0, saved.step | 0)) }; render(); };
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

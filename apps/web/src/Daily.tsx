@@ -5,6 +5,7 @@ import { ApiError, api, getPlayerId } from './api';
 import { Board, useMemeFx } from './Board';
 import { GLYPH, NAME, cursedPairs, cursedSummary } from './meta';
 import { useCopy } from './util';
+import { ON_CRAZYGAMES } from './target';
 
 const BOT_THINK_MS = 450;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -29,10 +30,27 @@ export function RuleChips({ rules }: { rules: Parameters<typeof cursedPairs>[0] 
 /** Shown on the setup screen. Renders nothing if the API is unreachable (e.g. static hosting). */
 export function DailyCard({ onPlay }: { onPlay: () => void }) {
   const [me, setMe] = useState<MyDailyDTO | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
-    api.me(getPlayerId()).then(setMe).catch(() => setMe(null));
-  }, []);
-  if (!me) return null;
+    setFailed(false);
+    api.me(getPlayerId()).then(setMe).catch(() => setFailed(true));
+  }, [tries]);
+  if (!me) {
+    return (
+      <section className="daily-card daily-wait" aria-live="polite">
+        <div className="daily-title"><small>Daily Challenge</small>Today's cursed rules</div>
+        {failed ? (
+          <div className="daily-meta">
+            Couldn't load today's challenge.{' '}
+            <button className="link" onClick={() => setTries((t) => t + 1)}>Try again</button>
+          </div>
+        ) : (
+          <div className="daily-meta loading-dots">Loading today's challenge</div>
+        )}
+      </section>
+    );
+  }
 
   const rules = decodeRules(me.challenge.rules)!;
   const label = me.attempts > 1 ? 'Keep practicing' : me.finished ? "See today's results" : me.played ? 'Continue today’s game' : "Play today's challenge";
@@ -242,7 +260,7 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
     `Brainrot Chess #${challenge.number} ${cursedSummary(rules)}`,
     line,
     me?.topPercent ? `Top ${me.topPercent}% today${me.streak > 1 ? ` · ${me.streak}-day streak` : ''}` : '',
-    location.origin,
+    ON_CRAZYGAMES ? '' : location.origin,
   ].filter(Boolean).join('\n');
 
   const pct = (x: number) => `${Math.round(x * 100)}%`;

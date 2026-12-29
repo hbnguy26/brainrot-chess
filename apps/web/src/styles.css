@@ -212,3 +212,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 .feedback .count { text-align: right; margin-bottom: 12px; }
 .modal-actions .primary { background: var(--indigo); border-color: var(--indigo); color: var(--panel); }
 .feedback .error { color: var(--madder); font-size: 14px; margin: 0 0 12px; }
+
+/* CrazyGames build: no accidental text selection while playing; typing still works. */
+.cg body { -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.cg input, .cg textarea { -webkit-user-select: text; user-select: text; }
+
+/* ---------------- saved game in progress */
+.resume {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--indigo); border-radius: 8px;
+  padding: 14px 20px; margin-top: 14px;
+}
+.resume p { margin: 0; font-size: 15px; }
+.resume button { min-height: 44px; }
+
+/* ---------------- waiting states */
+.loading-dots::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+@media (prefers-reduced-motion: reduce) { .loading-dots::after { animation: none; content: '…'; } }
+.daily-wait { min-height: 150px; }
+button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--indigo); text-decoration: underline; font: inherit; cursor: pointer; }
+.seg button:disabled { opacity: 0.6; cursor: progress; }

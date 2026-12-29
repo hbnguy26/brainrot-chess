@@ -8,6 +8,8 @@ import { DailyCard, DailyGame } from './Daily';
 import { COLOR_NAME, GLYPH, NAME, PRESETS, decodeRules, encodeRules, randomRules, sameRules } from './meta';
 import { useCopy } from './util';
 import { botMoveAsync, cancelBotMove } from './bot-client';
+import { ON_CRAZYGAMES } from './target';
+import { type SavedGame, gameText, loadGame, saveGame } from './game-record';
 
 type Mode = 'pvp' | 'bot';
 type Level = Difficulty | 'ai';
@@ -46,6 +48,9 @@ export default function App() {
   const [config, setConfig] = useState(initial.config);
   const [gameId, setGameId] = useState(0);
   const [screen, setScreen] = useState<'setup' | 'game' | 'daily'>('setup');
+  // a game restored from this device (Resume), used once as the Game's starting history
+  const [resume, setResume] = useState<GameState[] | null>(null);
+  const saved = useMemo(() => (screen === 'setup' ? loadGame<Config>() : null), [screen]);
 
   if (screen === 'daily') return <DailyGame onExit={() => setScreen('setup')} />;
   if (screen === 'setup') {
@@ -55,7 +60,16 @@ export default function App() {
         setConfig={setConfig}
         shared={initial.shared}
         onDaily={() => setScreen('daily')}
+        saved={saved && getStatus(saved.history[saved.history.length - 1]).kind === 'playing' ? saved : null}
+        onResume={() => {
+          if (!saved) return;
+          setConfig(saved.config);
+          setResume(saved.history);
+          setGameId((g) => g + 1);
+          setScreen('game');
+        }}
         onStart={() => {
+          setResume(null);
           setGameId((g) => g + 1);
           setScreen('game');
         }}
@@ -66,7 +80,11 @@ export default function App() {
     <Game
       key={gameId}
       config={config}
-      onRematch={() => setGameId((g) => g + 1)}
+      initialHistory={resume}
+      onRematch={() => {
+        setResume(null);
+        setGameId((g) => g + 1);
+      }}
       onExit={() => setScreen('setup')}
     />
   );
@@ -74,22 +92,44 @@ export default function App() {
 
 /* ---------------------------------------------------------------- setup */
 
+// Is a trained model shipped with the site? Asked once per page, starting on the home screen,
+// so the answer is usually ready by the time the player opens "Play the bot".
+let aiCheck: Promise<boolean> | null = null;
+function checkAi(): Promise<boolean> {
+  aiCheck ??= import('./ai').then((ai) => ai.modelAvailable()).catch(() => false);
+  return aiCheck;
+}
+
+// The first AI move of a page visit also downloads the runtime and the model.
+let aiWarm = false;
+
 function LevelPicker(props: { level: Level; setLevel: (l: Level) => void }) {
-  // The AI level appears only once a trained model has been shipped with the site.
-  const [aiReady, setAiReady] = useState(false);
+  // The AI level appears once a trained model is found; until the check answers, its button waits.
+  const [ai, setAi] = useState<'checking' | 'ready' | 'none'>('checking');
   useEffect(() => {
-    import('./ai').then((ai) => ai.modelAvailable()).then(setAiReady, () => setAiReady(false));
+    let live = true;
+    checkAi().then((ok) => live && setAi(ok ? 'ready' : 'none'));
+    return () => { live = false; };
   }, []);
-  const levels = LEVELS.filter((l) => l.id !== 'ai' || aiReady);
-  const current = levels.find((l) => l.id === props.level) ?? levels[1];
+  const levels = LEVELS.filter((l) => l.id !== 'ai' || ai !== 'none');
+  const current = levels.find((l) => l.id === props.level && (l.id !== 'ai' || ai === 'ready')) ?? levels[1];
   return (
     <div className="level">
       <div className="seg">
-        {levels.map((l) => (
-          <button key={l.id} className={current.id === l.id ? 'on' : ''} onClick={() => props.setLevel(l.id)}>
-            {l.label}
-          </button>
-        ))}
+        {levels.map((l) => {
+          const waiting = l.id === 'ai' && ai === 'checking';
+          return (
+            <button
+              key={l.id}
+              className={`${current.id === l.id ? 'on' : ''}${waiting ? ' loading-dots' : ''}`}
+              disabled={waiting}
+              title={waiting ? 'Loading AI Level 1' : undefined}
+              onClick={() => props.setLevel(l.id)}
+            >
+              {l.label}
+            </button>
+          );
+        })}
       </div>
       <p className="fine">{current.hint}</p>
     </div>
@@ -102,11 +142,14 @@ function Setup(props: {
   shared: boolean;
   onStart: () => void;
   onDaily: () => void;
+  saved: SavedGame<Config> | null;
+  onResume: () => void;
 }) {
   const { config, setConfig } = props;
   const { copied, copy } = useCopy();
   const setRules = (rules: Rules) => setConfig({ ...config, rules });
   const preview = useMemo(() => newGame(config.rules), [config.rules]);
+  useEffect(() => { void checkAi(); }, []);
 
   return (
     <main className="setup">
@@ -119,6 +162,7 @@ function Setup(props: {
       <div className="home-grid">
       <div className="home-left">
         <DailyCard onPlay={props.onDaily} />
+        {props.saved && <ResumeCard saved={props.saved} onResume={props.onResume} />}
         <div className="preview">
           <Board state={preview} status={getStatus(preview)} selected={null} targets={[]} onSquare={() => {}} caption={null} shake={0} />
         </div>
@@ -180,9 +224,11 @@ function Setup(props: {
 
       <div className="actions">
         <button className="start" onClick={props.onStart}>Play</button>
-        <button className="ghost" onClick={() => copy(shareUrl(config))}>
-          {copied ? 'Link copied' : 'Send these rules to a friend'}
-        </button>
+        {!ON_CRAZYGAMES && (
+          <button className="ghost" onClick={() => copy(shareUrl(config))}>
+            {copied ? 'Link copied' : 'Send these rules to a friend'}
+          </button>
+        )}
       </div>
       </div>
       </div>
@@ -201,9 +247,27 @@ function rerollSafely(next: GameState): Rules | null {
   return null;
 }
 
-function Game(props: { config: Config; onRematch: () => void; onExit: () => void }) {
+function ResumeCard(props: { saved: SavedGame<Config>; onResume: () => void }) {
+  const { config, history } = props.saved;
+  const opponent = config.mode === 'pvp' ? 'two players' : `vs ${LEVELS.find((l) => l.id === config.level)?.label ?? 'bot'}`;
+  return (
+    <div className="resume">
+      <p>
+        <b>Game in progress</b>, {opponent}, move {Math.ceil((history.length - 1) / 2)}. Saved on this device.
+      </p>
+      <button onClick={props.onResume}>Resume</button>
+    </div>
+  );
+}
+
+function Game(props: { config: Config; initialHistory: GameState[] | null; onRematch: () => void; onExit: () => void }) {
   const { config } = props;
-  const [history, setHistory] = useState<GameState[]>(() => [newGame(config.rules)]);
+  const [history, setHistory] = useState<GameState[]>(() => props.initialHistory ?? [newGame(config.rules)]);
+  // Save after every move, on this device only, so a reload or closed tab does not lose the game.
+  useEffect(() => {
+    if (history.length > 1) saveGame(config, history);
+  }, [config, history]);
+  const record = useCopy();
   const state = history[history.length - 1];
   const [selected, setSelected] = useState<number | null>(null);
   const fx = useMemeFx();
@@ -244,6 +308,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
         const m = config.level === 'ai'
           ? await import('./ai').then((ai) => ai.aiMove(state))
           : await botMoveAsync(state, config.level);
+        if (config.level === 'ai' && m) aiWarm = true;
         if (m && !cancelled) play(m);
       } catch {
         if (!cancelled) setBotError("The AI couldn't load. Check your connection, or pick another level.");
@@ -283,6 +348,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
   if (status.kind === 'checkmate') statusText = `Checkmate — ${COLOR_NAME[status.winner]} wins`;
   else if (status.kind === 'stalemate') statusText = 'Stalemate';
   else if (status.kind === 'draw') statusText = `Draw — ${status.reason}`;
+  else if (thinking && config.level === 'ai' && !aiWarm) statusText = 'Loading AI Level 1 (first move takes longer)…';
   else if (thinking) statusText = `Bot (${LEVELS.find((l) => l.id === config.level)!.label}) is thinking…`;
   else statusText = `${COLOR_NAME[state.turn]} to move${status.inCheck ? ' · CHECK' : ''}`;
 
@@ -298,7 +364,7 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
       {confirmExit && (
         <div className="modal-bg" onClick={() => setConfirmExit(false)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <p>Leave this game? Progress will be lost.</p>
+            <p>Leave this game? It stays saved on this device: Resume it from the home screen until you start a new one.</p>
             <div className="modal-actions">
               <button onClick={() => setConfirmExit(false)}>Stay</button>
               <button className="danger" onClick={props.onExit}>Leave</button>
@@ -328,8 +394,17 @@ function Game(props: { config: Config; onRematch: () => void; onExit: () => void
 
         <div className="side-actions">
           <button onClick={undo} disabled={history.length === 1}>Undo</button>
+          <button
+            onClick={() => record.copy(gameText({
+              rules: history[0].rules,
+              chaos: config.chaos,
+              black: config.mode === 'pvp' ? 'pvp' : LEVELS.find((l) => l.id === config.level)!.label,
+            }, history))}
+          >
+            {record.copied ? 'Game copied' : 'Copy game'}
+          </button>
           <button onClick={props.onRematch}>Rematch</button>
-          <button onClick={() => copy(shareUrl(config))}>{copied ? 'Copied' : 'Share rules'}</button>
+          {!ON_CRAZYGAMES && <button onClick={() => copy(shareUrl(config))}>{copied ? 'Copied' : 'Share rules'}</button>}
           <button onClick={props.onExit}>Change rules</button>
         </div>
       </aside>

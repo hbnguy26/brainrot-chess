@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:crazygames": "VITE_TARGET=crazygames VITE_API_URL=https://br-purple-queen-bd6cjnlt-api.compute.c-8.us-east-2.aws.neon.tech vite build --outDir dist-crazygames --emptyOutDir && rm -f brainrot-chess-crazygames.zip && cd dist-crazygames && zip -qr -X ../brainrot-chess-crazygames.zip ."
   },
   "dependencies": {
     "@brainrot/contracts": "*",
     "@brainrot/engine": "*",
+    "@vercel/analytics": "^2.0.1",
     "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

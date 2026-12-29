@@ -73,6 +73,14 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-23 | Policy probe on the owner's chess idea ("a long-range piece belongs on open lines"): K3's network already prefers the more open of two quiet, safe squares for sliding pieces 68–73% of the time (66% with centralization controlled), equally on held-out rulesets, so the idea is already learned implicitly; checked before building anything |
 | 2026-12-23 | **AI Level 1 (K3) live in production** (owner's decision). The hybrid's settings moved into the engine (`AI_LEVEL_1`), so the web app and the ML scripts run the same code; bit-identical to the measured K3 on 8 of 8 probe positions. Runs in its own Web Worker: in headless Chrome on the laptop about 6 s per move (5.4–6.6 s over 4 moves) with the page fully responsive; Undo during a search cancels it cleanly. Checked on the live site after deploy |
 | 2026-12-23 | Code published on GitHub, public: github.com/hbnguy26/brainrot-chess (owner's decision). History scanned first for secrets and personal data (none found); commit emails switched to GitHub's no-reply address before the first push |
+| 2026-12-23 | CrazyGames build prepared (owner's request): `npm run build:crazygames` makes a 5.7 MB zip (17 MB unpacked, 9 files, under the 20 MB mobile-homepage limit) that calls the API directly; the API gained a CORS allowlist with `*.crazygames.com` support, deployed and checked on production (allowed for crazygames.com origins, refused for a look-alike domain). Share links hidden in that build. Tested in a cross-origin iframe at 1080×607: AI Level 1 loads and replies in 7.6 s. Covers and 18 s preview videos made with Playwright and ffmpeg. Submission text and checklist in `docs/crazygames.md` |
+| 2026-12-23 | Plan for a Reddit version written (`docs/reddit-plan.md`), after the owner chose a long-lived community over a portal. Checked against Reddit's developer rules first: apps may not link out, and personal API domains are not approved, so the Reddit version would run its own Daily on Reddit's storage. Proposal only, nothing built |
+| 2026-12-23 | Reddit plan put on hold (owner's decision). Nothing built; the plan stays in `docs/reddit-plan.md` |
+| 2026-12-25 | Interactive explainer of AI Level 1 (`docs/explainer/ai-level-1.html`, owner's request): the real K3 run on two training-ruleset positions, recorded by `ml/src/explainer-data.ts` (network prior, visit counts after 8 to 800 simulations, the 19 input planes, both leaf opinions). In one position the search overrules the network's favourite after 256 simulations (final: 238 of 800 visits for a move the network gave 6%); in the other it confirms the network's 32% favourite, a queen capture, with 697 of 800 visits. Network size counted from the layer shapes: 463,427 numbers. Added the same week: flow diagrams of training and of one move, a diagram of the network's layers, and a list of improvement levers, each tied to the experiment that tested it |
+| 2026-12-26 | "Copy game" button and a saved game in progress (owner's request, after AI Level 1 blundered pieces in a live game and the game could not be recorded): every move is saved on the player's device only, a Resume card brings the game back after a reload, and Copy game gives the rules, the moves and a replay code the engine rebuilds exactly (Chaos rule changes included). 3 new tests (66 total); checked in a browser (two moves, reload, Resume, Copy). Deployed the same day and checked the same way on the live site |
+| 2026-12-26 | First analysis of a real game against AI Level 1 (the owner's, classic rules, copied with the new button; `ml/src/analyze-game.ts`). Two failure modes found, one game only, so hypotheses for the arena, not results: (1) while winning, K3 missed a threat because the saving moves had network priors under 1% (one got 0 of 800 visits) and the network's value was over-optimistic (+0.76 where the look-ahead saw −0.99), so their average hid the danger; (2) once more than about 9 pawns behind, every move scores −1.00 (both the network and the look-ahead's tanh(score/3) saturate), so the search cannot tell losing a pawn from losing the queen and plays by prior |
+| 2026-12-27 | Waiting states (owner's report: the Daily card and the AI Level 1 button appeared only after a silent delay). Measured on the live site: the Daily API took 0.7–2.2 s and the model check 1.8 s. Now the Daily card shows "Loading today's challenge…" and a Try again link on failure, the AI Level 1 button shows as loading until the model check answers (the check now starts on the home screen), and the first AI move says it is loading the AI. Checked in a browser with the network slowed on purpose; deployed the same day and checked on the live site with the real AI |
+| 2026-12-27 | Usage check and visitor counting. A read-only query on the production database showed one player so far (the owner): 3 Daily games started, none finished, 0 practice resets. Games against the bot are not stored on the server, and visits were not counted at all. Added Vercel Web Analytics (cookieless page views; left out of the CrazyGames build). It only went live on 2026-12-29: enabling it in the Vercel dashboard needs one more deploy before the script is served |
 
 ## 4. Architecture
 
@@ -155,6 +163,17 @@ Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (H
   rule "ship a model only on a significant arena gain" is about replacing one model with another; this is the
   first model shipped, as the first rung of a separate AI track. Settings are frozen in `AI_LEVEL_1`; a future level
   must beat it significantly on held-out rulesets.
+
+- **Also publish on CrazyGames, keeping the Daily Challenge** (owner's request, 2026-12-23). A portal brings
+  players the site cannot reach on its own. The CrazyGames build talks to the same API, so both sites share one
+  leaderboard; only share links are removed, since a link to the portal's iframe would not open for a friend and
+  the portal does not allow links out. Basic Launch only: no ads and no revenue share, because the owner is on an
+  F-1 visa.
+
+- **Aim for a long-lived community on Reddit rather than a portal** (owner's direction, 2026-12-23). Reading the
+  CrazyGames Developer Terms showed that a game left in Basic Launch stays only until CrazyGames removes it, and
+  staying longer means Full Launch with ad revenue, which the owner's F-1 status rules out for now. On Reddit the
+  community is a subreddit the owner moderates, which outlives any single app version. Plan in `docs/reddit-plan.md`; on hold since 2026-12-23 (owner's decision).
 
 ## 6. Results (all measured)
 
@@ -312,6 +331,7 @@ K3; the probe saved building a feature the model already has.
 | Long games | ~43% of games hit the 160-ply cap and were scored by material | Documented as a source of noisy labels; a target for future work |
 | Postgres SSL warning | `sslmode=require` deprecation | Normalized to `verify-full` everywhere |
 | Background jobs and npm | Flags were swallowed by npm | Script wrappers forward arguments with `--` |
+| Grey band in preview videos | Playwright's recording in headless Chrome showed an 88 px grey band at the bottom of every frame, at any size | Recorded 88 px taller than needed and cropped the band off with ffmpeg, then scaled to 1080p |
 
 ## 8. Interview stories (STAR)
 
@@ -365,10 +385,14 @@ match would be caught about 95% of the time.
 - K3's strength (43.5% vs Hard) was measured on training rulesets only; it has not been measured on held-out
   rulesets yet.
 - AI Level 1 takes about 6 s per move on a laptop; speed on phones has not been measured.
+- The page layout was made for a browser tab; inside the CrazyGames iframe it scrolls at small sizes, which their
+  QA may ask to change. The CrazyGames build has no way to share a ruleset with a friend yet.
 - The AI Challenge (SPRT matches, unlocking levels, server spot-checks) is designed but not built; AI Level 1 is
   a normal bot level for now.
 - Training/validation split is by position, not by game, so validation loss is slightly optimistic; the arena on
   held-out rulesets is the real measure.
+- No real users yet: one player in the database (the owner). Visitor counting started on 2026-12-29, so there
+  are no earlier visit numbers; games against the bot are not recorded anywhere.
 
 ## 10. How to keep this up to date
 

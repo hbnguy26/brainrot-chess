@@ -129,7 +129,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
   color: var(--panel); background: rgba(34, 55, 90, 0.92); padding: 0.6cqw 2.4cqw; border-radius: 4px;
   animation: pop 1.6s ease-out forwards;
 }
-.caption.big { font-size: 6.4cqw; animation: pop-stay 0.6s ease-out forwards; white-space: normal; text-align: center; width: 80%; }
+.caption.big { font-size: 6.4cqw; white-space: normal; text-align: center; width: 80%; animation-duration: 2.2s; }
+.caption.stay { animation: pop-stay 0.6s ease-out forwards; }
 
 .side { width: min(94vw, 320px); display: flex; flex-direction: column; gap: 14px; }
 .status { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px; border-radius: 6px; font-weight: 600; font-size: 17px; }
@@ -167,7 +168,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 @keyframes shake-b { 0%, 100% { transform: none; } 20% { transform: translate(6px, -3px); } 50% { transform: translate(-5px, 4px); } 80% { transform: translate(3px, -2px); } }
 .shake-a { animation: shake-a 0.3s; }
 .shake-b { animation: shake-b 0.3s; }
-@media (prefers-reduced-motion: reduce) { .shake-a, .shake-b, .caption { animation: none; transform: translate(-50%, -50%); } }
+@keyframes fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+/* Reduced motion: no movement, but captions still go away (only the game-over one stays). */
+@media (prefers-reduced-motion: reduce) {
+  .shake-a, .shake-b { animation: none; }
+  .caption { transform: translate(-50%, -50%); animation: fade 1.6s linear forwards; }
+  .caption.big { animation-duration: 2.2s; }
+  .caption.stay { animation: none; }
+}
 
 /* ---------------- daily challenge */
 .daily-card {

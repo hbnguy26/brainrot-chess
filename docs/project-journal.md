@@ -81,6 +81,7 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-26 | First analysis of a real game against AI Level 1 (the owner's, classic rules, copied with the new button; `ml/src/analyze-game.ts`). Two failure modes found, one game only, so hypotheses for the arena, not results: (1) while winning, K3 missed a threat because the saving moves had network priors under 1% (one got 0 of 800 visits) and the network's value was over-optimistic (+0.76 where the look-ahead saw −0.99), so their average hid the danger; (2) once more than about 9 pawns behind, every move scores −1.00 (both the network and the look-ahead's tanh(score/3) saturate), so the search cannot tell losing a pawn from losing the queen and plays by prior |
 | 2026-12-27 | Waiting states (owner's report: the Daily card and the AI Level 1 button appeared only after a silent delay). Measured on the live site: the Daily API took 0.7–2.2 s and the model check 1.8 s. Now the Daily card shows "Loading today's challenge…" and a Try again link on failure, the AI Level 1 button shows as loading until the model check answers (the check now starts on the home screen), and the first AI move says it is loading the AI. Checked in a browser with the network slowed on purpose; deployed the same day and checked on the live site with the real AI |
 | 2026-12-27 | Usage check and visitor counting. A read-only query on the production database showed one player so far (the owner): 3 Daily games started, none finished, 0 practice resets. Games against the bot are not stored on the server, and visits were not counted at all. Added Vercel Web Analytics (cookieless page views; left out of the CrazyGames build). It only went live on 2026-12-29: enabling it in the Vercel dashboard needs one more deploy before the script is served |
+| 2026-12-29 | Fixed Chaos-mode captions (owner's report): the "rules re-rolled" caption stayed on the board instead of fading. Checked in a browser, with and without reduced motion; deployed the same day and checked on the live site |
 
 ## 4. Architecture
 
@@ -332,6 +333,7 @@ K3; the probe saved building a feature the model already has.
 | Postgres SSL warning | `sslmode=require` deprecation | Normalized to `verify-full` everywhere |
 | Background jobs and npm | Flags were swallowed by npm | Script wrappers forward arguments with `--` |
 | Grey band in preview videos | Playwright's recording in headless Chrome showed an 88 px grey band at the bottom of every frame, at any size | Recorded 88 px taller than needed and cropped the band off with ffmpeg, then scaled to 1080p |
+| Chaos caption never went away | The "rules re-rolled" caption used the same style as the game-over caption, which is made to stay; with reduced motion on, every caption stayed | A separate `stay` flag for game-over captions only; under reduced motion captions fade without moving |
 
 ## 8. Interview stories (STAR)
 

@@ -39,10 +39,14 @@ export const CAPTIONS = {
 export const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
 /** The meme caption for a move that just happened (null = say nothing). */
-export function captionFor(move: Move, status: Status, rerolled = false): { text: string; big: boolean } | null {
-  if (status.kind === 'checkmate') return { text: `${COLOR_NAME[status.winner]} wins. touch grass 🌱`, big: true };
-  if (status.kind === 'stalemate') return { text: 'STALEMATE. nobody won. very sigma.', big: true };
-  if (status.kind === 'draw') return { text: `DRAW — ${status.reason}`, big: true };
+/**
+ * `big` = larger text; `stay` = it stays on the board (only when the game is over).
+ * Every other caption pops up and fades away by itself.
+ */
+export function captionFor(move: Move, status: Status, rerolled = false): { text: string; big: boolean; stay?: boolean } | null {
+  if (status.kind === 'checkmate') return { text: `${COLOR_NAME[status.winner]} wins. touch grass 🌱`, big: true, stay: true };
+  if (status.kind === 'stalemate') return { text: 'STALEMATE. nobody won. very sigma.', big: true, stay: true };
+  if (status.kind === 'draw') return { text: `DRAW — ${status.reason}`, big: true, stay: true };
   if (rerolled) return { text: pick(CAPTIONS.chaos), big: true };
   if (move.promotion) return { text: pick(CAPTIONS.promo), big: false };
   if (move.captured) return { text: pick(CAPTIONS.capture), big: false };

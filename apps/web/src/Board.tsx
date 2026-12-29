@@ -6,16 +6,18 @@ export interface Caption {
   text: string;
   id: number;
   big: boolean;
+  /** Stays on the board instead of fading out (game over). */
+  stay: boolean;
 }
 
 /** Caption + screen-shake state shared by every game screen. */
 export function useMemeFx() {
   const [caption, setCaption] = useState<Caption | null>(null);
   const [shake, setShake] = useState(0);
-  const say = (text: string, big = false) => setCaption({ text, id: Math.random(), big });
+  const say = (text: string, big = false, stay = false) => setCaption({ text, id: Math.random(), big, stay });
   const react = (move: Move, status: Status, rerolled = false) => {
     const c = captionFor(move, status, rerolled);
-    if (c) say(c.text, c.big);
+    if (c) say(c.text, c.big, c.stay);
     if (move.captured) setShake((s) => s + 1);
   };
   return { caption, shake, say, react, clear: () => setCaption(null) };
@@ -64,7 +66,7 @@ export function Board(props: {
         );
       })}
       {caption && (
-        <div key={caption.id} className={`caption ${caption.big ? 'big' : ''}`}>
+        <div key={caption.id} className={['caption', caption.big && 'big', caption.stay && 'stay'].filter(Boolean).join(' ')}>
           {caption.text}
         </div>
       )}

@@ -20,7 +20,7 @@ const db = drizzle(pool, { schema });
 
 const daily = createDailyService({ db, config: config.daily });
 const feedback = createFeedbackService({ db, config: config.feedback });
-const app = createApp(daily, { corsOrigin: config.corsOrigin, feedback });
+const app = createApp(daily, { corsOrigins: config.corsOrigins, feedback });
 
 // Nightly schedule (Function Trigger in neon.ts). parseTrigger rejects anything that is not a
 // real Neon delivery: the platform strips client-sent x-neon-* headers.

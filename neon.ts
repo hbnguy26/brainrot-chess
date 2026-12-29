@@ -15,6 +15,9 @@ export default defineConfig({
       env: {
         FEEDBACK_EMAIL_TO: { value: process.env.FEEDBACK_EMAIL_TO, required: "default-branch" },
         RESEND_API_KEY: { value: process.env.RESEND_API_KEY, required: "default-branch" },
+        // The CrazyGames build calls this API directly from its iframe (apps/web: npm run build:crazygames).
+        // The main site needs no CORS: Vercel proxies /api on the same origin. Not a secret.
+        CORS_ORIGIN: { value: "https://crazygames.com,https://*.crazygames.com", required: false },
       },
     },
   },

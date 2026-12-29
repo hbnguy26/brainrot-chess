@@ -13,6 +13,7 @@
     "dev:web": "npm run dev -w @brainrot/web",
     "dev:server": "npm run dev -w @brainrot/server",
     "build": "npm run typecheck && npm run build -w @brainrot/web",
+    "build:crazygames": "npm run typecheck && npm run build:crazygames -w @brainrot/web",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "db:generate": "npm run generate -w @brainrot/db",

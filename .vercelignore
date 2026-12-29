@@ -14,3 +14,8 @@ ml/runs
 ml/.venv
 ml/kaggle/upload
 **/__pycache__
+
+# CrazyGames build and upload files (not needed by the web build)
+**/dist-crazygames
+*.zip
+crazygames-upload

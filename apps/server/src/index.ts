@@ -9,7 +9,7 @@ const config = loadConfig();
 const { db, close } = await createDb(config.databaseUrl);
 const daily = createDailyService({ db, config: config.daily });
 const feedback = createFeedbackService({ db, config: config.feedback });
-const app = createApp(daily, { corsOrigin: config.corsOrigin, feedback });
+const app = createApp(daily, { corsOrigins: config.corsOrigins, feedback });
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`Brainrot Chess API on http://localhost:${info.port}  (daily day = ${daily.today()})`);

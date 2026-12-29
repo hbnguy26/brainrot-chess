@@ -8,6 +8,7 @@ import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
+import { originMatcher } from './cors';
 import type { DailyService } from './daily-service';
 import { DomainError, HTTP_STATUS } from './errors';
 import type { FeedbackService } from './feedback';
@@ -18,9 +19,9 @@ const badRequest = (result: { success: boolean; error?: unknown }, c: Context) =
   return c.json<ErrorDTO>({ error: 'bad_request', message }, 400);
 };
 
-export function createApp(daily: DailyService, opts: { corsOrigin?: string; feedback?: FeedbackService } = {}) {
+export function createApp(daily: DailyService, opts: { corsOrigins?: readonly string[]; feedback?: FeedbackService } = {}) {
   const app = new Hono();
-  if (opts.corsOrigin) app.use('/api/*', cors({ origin: opts.corsOrigin }));
+  if (opts.corsOrigins?.length) app.use('/api/*', cors({ origin: originMatcher(opts.corsOrigins) }));
 
   app.onError((err, c) => {
     if (err instanceof DomainError) {

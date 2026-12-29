@@ -15,3 +15,10 @@ ml/.venv
 __pycache__
 ml/kaggle/upload
 *.tsbuildinfo
+
+# CrazyGames upload build (npm run build:crazygames)
+dist-crazygames
+*.zip
+
+# CrazyGames submission files (covers, videos, zip)
+crazygames-upload

@@ -1,3 +1,4 @@
+import { parseOrigins } from './cors';
 import { assertTimeZone } from './day';
 import { DEFAULT_FEEDBACK, type FeedbackConfig } from './feedback';
 
@@ -15,7 +16,8 @@ export interface DailyConfig {
 export interface Config {
   port: number;
   databaseUrl: string;
-  corsOrigin?: string;
+  /** Origins allowed to call the API from another site (CORS_ORIGIN, comma-separated, may use https://*.host). */
+  corsOrigins: string[];
   daily: DailyConfig;
   feedback: FeedbackConfig;
 }
@@ -38,7 +40,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port: Number(env.PORT ?? 8787),
     databaseUrl,
-    corsOrigin: env.CORS_ORIGIN || undefined,
+    corsOrigins: parseOrigins(env.CORS_ORIGIN),
     daily: {
       ...DEFAULT_DAILY,
       timeZone: env.DAILY_TIMEZONE ?? DEFAULT_DAILY.timeZone,

@@ -199,6 +199,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 .lb tr:last-child td { border-bottom: 0; }
 .lb td:first-child { color: var(--muted); width: 2.5em; }
 .lb .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lb .muted { color: var(--muted); }
+.lb tr.me td { font-weight: 600; }
+.lb-tabs { display: flex; gap: 4px; }
+.lb-tabs button { flex: 1; padding: 6px 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; font: inherit; cursor: pointer; }
+.lb-tabs button.on { background: var(--panel); color: inherit; font-weight: 600; }
 .practice-tag { align-self: flex-start; border: 1px dashed var(--muted); border-radius: 6px; padding: 4px 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .ghost:disabled { opacity: 0.5; cursor: wait; }
 .level { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

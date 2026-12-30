@@ -1,4 +1,6 @@
-import type { DailyChallengeDTO, DailyGameDTO, FinishedDTO, LeaderboardDTO, MyDailyDTO } from '@brainrot/contracts';
+import type {
+  DailyChallengeDTO, DailyGameDTO, FinishedDTO, LeaderboardDTO, MyDailyDTO, RatingChangeDTO, RatingRowDTO, RatingsDTO,
+} from '@brainrot/contracts';
 import { type GameState, decodeRules, findMove, getStatus, legalMoves, makeMove, replay } from '@brainrot/engine';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api, getPlayerId } from './api';
@@ -75,6 +77,8 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
   const [gameId, setGameId] = useState<string | null>(null);
   const [state, setState] = useState<GameState | null>(null);
   const [finished, setFinished] = useState<FinishedDTO | null>(null);
+  /** Rating before and after today's ranked game, when it ended in this visit. */
+  const [change, setChange] = useState<RatingChangeDTO | null>(null);
   const [attempt, setAttempt] = useState(1);
   const [plies, setPlies] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
@@ -157,6 +161,7 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
         fx.react(bot, getStatus(next));
       }
       setPlies(res.plyCount);
+      if (res.rating) setChange(res.rating);
       if (res.finished) setFinished(res.finished);
     } catch (e) {
       fx.say('server said no 🤨');
@@ -207,7 +212,7 @@ export function DailyGame({ onExit }: { onExit: () => void }) {
         <button className="ghost" disabled={busy} onClick={() => setConfirmReset(true)}>
           {finished ? 'Play again (practice)' : 'Reset the game'}
         </button>
-        {(!ranked || finished) && <DailyResult challenge={challenge} />}
+        {(!ranked || finished) && <DailyResult challenge={challenge} change={change} />}
       </aside>
       {confirmReset && (
         <div className="modal-bg" onClick={() => setConfirmReset(false)}>
@@ -243,14 +248,17 @@ function resultLine(f: FinishedDTO, plies: number | null) {
 }
 
 /** Today's ranked result (attempt 1), with rank, share text and leaderboard. */
-function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
+function DailyResult({ challenge, change }: { challenge: DailyChallengeDTO; change: RatingChangeDTO | null }) {
   const [me, setMe] = useState<MyDailyDTO | null>(null);
   const [lb, setLb] = useState<LeaderboardDTO | null>(null);
+  const [ratings, setRatings] = useState<RatingsDTO | null>(null);
+  const [tab, setTab] = useState<'today' | 'all'>('today');
   const { copied, copy } = useCopy();
 
   useEffect(() => {
     api.me(getPlayerId()).then(setMe).catch(() => {});
     api.leaderboard(challenge.day).then(setLb).catch(() => {});
+    api.ratings(getPlayerId()).then(setRatings).catch(() => {});
   }, [challenge.day]);
 
   if (!me?.finished) return null;
@@ -260,6 +268,7 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
     `Brainrot Chess #${challenge.number} ${cursedSummary(rules)}`,
     line,
     me?.topPercent ? `Top ${me.topPercent}% today${me.streak > 1 ? ` · ${me.streak}-day streak` : ''}` : '',
+    ratings?.me ? `Rating ${ratingText(ratings.me)}` : '',
     ON_CRAZYGAMES ? '' : location.origin,
   ].filter(Boolean).join('\n');
 
@@ -272,8 +281,42 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
           Rank {me.rank} of {me.total} · Top {me.topPercent}%{me.streak > 0 && <> · {me.streak}-day streak</>}
         </div>
       )}
+      {ratings?.me && (
+        <div className="fine">
+          All-time rating <b>{ratingText(ratings.me)}</b>
+          {change && change.before !== null && change.after !== change.before && (
+            <> ({change.after > change.before ? '+' : '−'}{Math.abs(change.after - change.before)})</>
+          )}
+          {' '}· #{ratings.me.rank} of {ratings.total}
+        </div>
+      )}
       <button className="start small" onClick={() => copy(shareText)}>{copied ? 'Copied' : 'Copy result'}</button>
-      {lb && (
+      <div className="lb-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'on' : ''} onClick={() => setTab('today')}>Today</button>
+        <button role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>All-time</button>
+      </div>
+      {tab === 'all' && ratings && (
+        <>
+          <table className="lb">
+            <tbody>
+              {ratings.top.map((r, i) => (
+                <tr key={i} className={ratings.me && r.rank === ratings.me.rank && r.name === ratings.me.name ? 'me' : ''}>
+                  <td>{r.rank}</td>
+                  <td>{r.name}</td>
+                  <td className="num">{ratingText(r)}</td>
+                  <td className="num muted">{r.days} {r.days === 1 ? 'day' : 'days'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="fine">
+            Your first game each day counts. Beating a day most players lose to is worth more, and a quick win
+            more than a slow one. Ranked by rating minus its uncertainty, so one lucky day won't top the board;
+            "?" means not enough games yet.
+          </p>
+        </>
+      )}
+      {tab === 'today' && lb && (
         <>
           <table className="lb">
             <tbody>
@@ -295,3 +338,5 @@ function DailyResult({ challenge }: { challenge: DailyChallengeDTO }) {
     </div>
   );
 }
+
+const ratingText = (r: RatingRowDTO) => `${r.rating}${r.provisional ? '?' : ''}`;

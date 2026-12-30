@@ -324,3 +324,86 @@ it('classic rules are never the daily ruleset', async () => {
   }
   expect(CLASSIC_RULES.p).toBe('p');
 });
+
+describe('all-time rating', () => {
+  it('rates only the ranked game, reports the change, and puts the player on the board', async () => {
+    const p = randomUUID();
+    const { game, res } = await playToEnd(p);
+    expect(res.rating).toMatchObject({ before: null, provisional: true });
+    const [row] = await db.select().from(players).where(eq(players.id, p));
+    expect(row).toMatchObject({ ratedDays: 1, ratedDay: game.challenge.day });
+    expect(Math.round(row.rating!)).toBe(res.rating!.after);
+
+    const board = await daily.ratings(p);
+    expect(board.total).toBe(1);
+    expect(board.top[0]).toMatchObject({ rank: 1, days: 1, provisional: true, rating: res.rating!.after });
+    expect(board.top[0].name).toMatch(/^anon-/);
+    expect(board.me).toEqual(board.top[0]);
+
+    // A practice game after a reset is played and refereed but never rated.
+    const practice = await daily.reset({ playerId: p, gameId: game.gameId });
+    expect(practice.ranked).toBe(false);
+    const rules = decodeRules(practice.challenge.rules)!;
+    for (let i = 0; i < 2000; i++) {
+      const log = await db.select({ from: moves.fromSq, to: moves.toSq }).from(moves)
+        .where(eq(moves.gameId, practice.gameId)).orderBy(asc(moves.ply));
+      const m = pickBotMove(replay(rules, log), seededRng(`p:${i}`))!;
+      const r = await daily.move(practice.gameId, { playerId: p, from: m.from, to: m.to });
+      if (r.finished) { expect(r.rating).toBeNull(); break; }
+    }
+    const [after] = await db.select().from(players).where(eq(players.id, p));
+    expect(after).toMatchObject({ rating: row.rating, ratedDays: 1 });
+  });
+
+  it('rates a ranked game given up with Reset as a loss', async () => {
+    const p = randomUUID();
+    const game = await daily.start(p);
+    const m = legalMoves(replay(decodeRules(game.challenge.rules)!, []))[0];
+    await daily.move(game.gameId, { playerId: p, from: m.from, to: m.to });
+    await daily.reset({ playerId: p, gameId: game.gameId });
+    const [row] = await db.select().from(players).where(eq(players.id, p));
+    expect(row.ratedDays).toBe(1);
+    expect(row.rating!).toBeLessThan(1500);
+  });
+
+  it('rebuilding from daily_entries gives the same ratings as the live updates', async () => {
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [i, p] of ids.entries()) {
+      clock = new Date(clock.getTime() + 60_000);
+      if (i === 1) {
+        const g = await daily.start(p);
+        const m = legalMoves(replay(decodeRules(g.challenge.rules)!, []))[0];
+        await daily.move(g.gameId, { playerId: p, from: m.from, to: m.to });
+        await daily.reset({ playerId: p, gameId: g.gameId });
+      } else {
+        await playToEnd(p);
+      }
+    }
+    // Next day: one of them plays again, so the day's own rating and RD growth both matter.
+    clock = new Date(clock.getTime() + 24 * 3600_000);
+    await playToEnd(ids[0]);
+
+    const live = await db.select({ id: players.id, r: players.rating, rd: players.ratingRd, n: players.ratedDays }).from(players);
+    const liveDays = await db.select({ day: schema.dailyChallenges.day, r: schema.dailyChallenges.rating }).from(schema.dailyChallenges);
+    expect(await daily.rebuildRatings()).toEqual({ games: 4, players: 3 });
+    const rebuilt = await db.select({ id: players.id, r: players.rating, rd: players.ratingRd, n: players.ratedDays }).from(players);
+    const rebuiltDays = await db.select({ day: schema.dailyChallenges.day, r: schema.dailyChallenges.rating }).from(schema.dailyChallenges);
+    const byId = <T extends { id: string }>(a: T[]) => [...a].sort((x, y) => x.id.localeCompare(y.id));
+    const byDay = <T extends { day: string }>(a: T[]) => [...a].sort((x, y) => x.day.localeCompare(y.day));
+    expect(byId(rebuilt)).toEqual(byId(live));
+    expect(byDay(rebuiltDays)).toEqual(byDay(liveDays));
+    expect((await daily.ratings()).top.map((r) => r.rank)).toEqual([1, 2, 3]);
+  });
+
+  it('serves the board over HTTP, with or without a player id', async () => {
+    const app = createApp(daily);
+    const p = randomUUID();
+    await playToEnd(p);
+    const all = await (await app.request('/api/ratings')).json();
+    expect(all).toMatchObject({ total: 1, me: null });
+    const mine = await (await app.request(`/api/ratings?playerId=${p}`)).json();
+    expect(mine.me).toMatchObject({ rank: 1 });
+    expect((await app.request('/api/ratings?playerId=nope')).status).toBe(400);
+  });
+});
+

@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   DailyChallengeDTO, DailyGameDTO, DailyMoveRequest, DailyMoveResponse, DailyStatsDTO, FinishedDTO, LeaderboardDTO,
-  LeaderboardRowDTO, MyDailyDTO, ResetDailyRequest,
+  LeaderboardRowDTO, MyDailyDTO, RatingChangeDTO, RatingRowDTO, RatingsDTO, ResetDailyRequest,
 } from '@brainrot/contracts';
 import {
   type Db, MAX_DAILY_ATTEMPTS, dailyAttempts, dailyChallenges, dailyEntries, dailyStats, games, moves, players, rulesets,
@@ -14,8 +14,11 @@ import {
 } from '@brainrot/engine';
 import { and, asc, desc, eq, gt, isNotNull, sql } from 'drizzle-orm';
 import type { DailyConfig } from './config';
-import { addDays, dayFor, dayNumber } from './day';
+import { addDays, dayFor, dayNumber, daysBetween } from './day';
 import { DomainError, isUniqueViolation } from './errors';
+import {
+  PROVISIONAL_RD, RD_GROWTH_PER_DAY_SQ, START_RATING, START_RD, performance, rateGame, rdAfter,
+} from './rating';
 import { wilson } from './stats';
 
 export interface DailyServiceDeps {
@@ -93,6 +96,33 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
     return row ?? null;
   }
 
+  /**
+   * Rate a finished ranked game (Glicko-1, see rating.ts). Locks the day before the player, always in
+   * that order, so two players finishing the same day queue up instead of deadlocking.
+   */
+  async function rateFinished(
+    tx: Tx, day: string, playerId: string, result: 'white' | 'black' | 'draw', plies: number,
+  ): Promise<RatingChangeDTO> {
+    const [d] = await tx.select({ rating: dailyChallenges.rating, rd: dailyChallenges.ratingRd })
+      .from(dailyChallenges).where(eq(dailyChallenges.day, day)).for('update');
+    const [p] = await tx.select({ rating: players.rating, rd: players.ratingRd, days: players.ratedDays, last: players.ratedDay })
+      .from(players).where(eq(players.id, playerId)).for('update');
+    const away = p.last ? daysBetween(p.last, day) : 0;
+    const before = p.rating === null || p.rd === null
+      ? { rating: START_RATING, rd: START_RD }
+      : { rating: p.rating, rd: rdAfter(p.rd, away) };
+    const next = rateGame(before, d, performance(result, plies));
+    await tx.update(dailyChallenges).set({ rating: next.day.rating, ratingRd: next.day.rd }).where(eq(dailyChallenges.day, day));
+    await tx.update(players)
+      .set({ rating: next.player.rating, ratingRd: next.player.rd, ratedDays: p.days + 1, ratedDay: day })
+      .where(eq(players.id, playerId));
+    return {
+      before: p.rating === null ? null : Math.round(p.rating),
+      after: Math.round(next.player.rating),
+      provisional: next.player.rd > PROVISIONAL_RD,
+    };
+  }
+
   async function newGame(tx: Tx, challenge: DailyChallengeDTO, playerId: string, attempt: number) {
     const id = randomUUID();
     await tx.insert(games).values({ id, mode: 'daily', rulesetCode: challenge.rules, whitePlayerId: playerId });
@@ -158,6 +188,7 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
               .update(dailyEntries)
               .set({ won: false, plyCount: game.plyCount, score: dailyScore('black', game.plyCount), finishedAt })
               .where(eq(dailyEntries.gameId, game.id));
+            await rateFinished(tx, challenge.day, req.playerId, 'black', game.plyCount);
           }
         }
         const attempt = latest.attempt + 1;
@@ -224,11 +255,14 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
           .update(games)
           .set({ plyCount, result: end.result, endReason: end.endReason, finishedAt })
           .where(eq(games.id, gameId));
-        await tx
+        // Only attempt 1 has an entry, so practice games update nothing here and are never rated.
+        const [entry] = await tx
           .update(dailyEntries)
           .set({ won: end.result === 'white', plyCount, score, finishedAt })
-          .where(eq(dailyEntries.gameId, gameId));
-        return { botMove, plyCount, finished: { ...end, score } };
+          .where(eq(dailyEntries.gameId, gameId))
+          .returning({ day: dailyEntries.day, playerId: dailyEntries.playerId });
+        const rating = entry ? await rateFinished(tx, entry.day, entry.playerId, end.result, plyCount) : null;
+        return { botMove, plyCount, finished: { ...end, score }, rating };
       });
     } catch (e) {
       // Backstop: the (game_id, ply) primary key rejected a duplicate write.
@@ -351,7 +385,62 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
     return { challenge, top, stats: await getStats(day) };
   }
 
-  return { today, todayChallenge, ensureUpcoming, start, reset, move, me, leaderboard, getStats, computeStats, streakFor };
+  /**
+   * All-time board. RD grows while a player is away, so it is worked out for today in SQL.
+   * A full scan of rated players: fine for thousands; cache it like daily_stats if it ever gets slow.
+   */
+  async function ratings(playerId?: string, limit = 20): Promise<RatingsDTO> {
+    const res = await db.execute(sql`
+      with r as (
+        select id, display_name, rating, rated_days,
+               least(${START_RD}::float8, sqrt(rating_rd * rating_rd
+                 + ${RD_GROWTH_PER_DAY_SQ}::float8 * greatest(0, ${today()}::date - rated_day))) as rd
+          from players where rating is not null
+      ),
+      ranked as (
+        select *, rank() over (order by round((rating - 2 * rd)::numeric, 1) desc) as pos, count(*) over () as total
+          from r
+      )
+      select id, display_name, rating, rd, rated_days, pos::int, total::int from ranked
+       where pos <= ${limit} or id = ${playerId ?? null}::uuid
+       order by pos, rated_days desc, id`);
+    type Row = { id: string; display_name: string | null; rating: number; rd: number; rated_days: number; pos: number; total: number };
+    const rows = ((res as { rows?: unknown[] }).rows ?? res) as Row[];
+    const dto = (r: Row): RatingRowDTO => ({
+      rank: r.pos,
+      name: r.display_name ?? anonName(r.id),
+      rating: Math.round(r.rating),
+      provisional: r.rd > PROVISIONAL_RD,
+      days: r.rated_days,
+    });
+    const mine = rows.find((r) => r.id === playerId);
+    return {
+      top: rows.filter((r) => r.pos <= limit).slice(0, limit).map(dto),
+      me: mine ? dto(mine) : null,
+      total: rows[0]?.total ?? 0,
+    };
+  }
+
+  /** Recompute every rating from daily_entries, in the order games finished. For a formula change or a backfill. */
+  async function rebuildRatings(): Promise<{ games: number; players: number }> {
+    return db.transaction(async (tx) => {
+      await tx.update(players).set({ rating: null, ratingRd: null, ratedDays: 0, ratedDay: null });
+      await tx.update(dailyChallenges).set({ rating: START_RATING, ratingRd: START_RD });
+      const done = await tx
+        .select({ day: dailyEntries.day, playerId: dailyEntries.playerId, result: games.result, plies: games.plyCount })
+        .from(dailyEntries)
+        .innerJoin(games, eq(games.id, dailyEntries.gameId))
+        .where(and(isNotNull(dailyEntries.finishedAt), isNotNull(games.result)))
+        .orderBy(asc(dailyEntries.finishedAt), asc(dailyEntries.gameId));
+      for (const g of done) await rateFinished(tx, g.day, g.playerId, g.result!, g.plies);
+      return { games: done.length, players: new Set(done.map((g) => g.playerId)).size };
+    });
+  }
+
+  return {
+    today, todayChallenge, ensureUpcoming, start, reset, move, me, leaderboard, getStats, computeStats, streakFor,
+    ratings, rebuildRatings,
+  };
 }
 
 function statsDTO(row: {

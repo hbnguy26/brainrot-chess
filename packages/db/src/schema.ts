@@ -16,6 +16,12 @@ export const players = pgTable('players', {
   displayName: text('display_name'),
   /** The owner's and test browsers: left out of usage statistics (npm run stats). */
   excludedFromStats: boolean('excluded_from_stats').notNull().default(false),
+  /** All-time Daily rating (Glicko-1, apps/server/src/rating.ts). Null until the first finished ranked game. */
+  rating: real('rating'),
+  ratingRd: real('rating_rd'),
+  /** Finished ranked Daily games, and the day of the last one (RD grows back while away). */
+  ratedDays: smallint('rated_days').notNull().default(0),
+  ratedDay: date('rated_day', { mode: 'string' }),
   createdAt: createdAt(),
 });
 
@@ -35,6 +41,9 @@ export const dailyChallenges = pgTable('daily_challenges', {
   number: integer('number').notNull().unique(),
   rulesetCode: rulesetCode('ruleset_code').notNull().references(() => rulesets.code),
   botLevel: smallint('bot_level').notNull().default(1),
+  /** The day's own Glicko rating: hard days drift up as players lose to them, easy days drift down. */
+  rating: real('rating').notNull().default(1500),
+  ratingRd: real('rating_rd').notNull().default(350),
   createdAt: createdAt(),
 });
 

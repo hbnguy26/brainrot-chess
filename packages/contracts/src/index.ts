@@ -92,6 +92,33 @@ export interface DailyMoveResponse {
   botMove: MoveDTO | null;
   plyCount: number;
   finished: FinishedDTO | null;
+  /** Set when this move ended today's ranked game: the all-time rating before and after it. */
+  rating?: RatingChangeDTO | null;
+}
+
+export interface RatingChangeDTO {
+  before: number | null;
+  after: number;
+  provisional: boolean;
+}
+
+/** All-time Daily rating (Glicko). Sorted by rating minus twice its uncertainty. */
+export interface RatingRowDTO {
+  rank: number;
+  name: string;
+  rating: number;
+  /** Few games or a long break: the rating is still uncertain, shown as "1540?". */
+  provisional: boolean;
+  /** Finished ranked Daily games. */
+  days: number;
+}
+
+export interface RatingsDTO {
+  top: RatingRowDTO[];
+  /** The asking player's row, if they have a rating (also when outside the top). */
+  me: RatingRowDTO | null;
+  /** Players with a rating. */
+  total: number;
 }
 
 export interface MyDailyDTO {

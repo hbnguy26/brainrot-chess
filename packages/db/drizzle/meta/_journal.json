@@ -29,6 +29,13 @@
       "when": 1798596570496,
       "tag": "0003_played_games",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798665163798,
+      "tag": "0004_daily_rating",
+      "breakpoints": true
     }
   ]
 }

@@ -84,6 +84,8 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-29 | Fixed Chaos-mode captions (owner's report): the "rules re-rolled" caption stayed on the board instead of fading. Checked in a browser, with and without reduced motion; deployed the same day and checked on the live site |
 | 2026-12-29 | First outside visitors: the owner shared the game on LinkedIn; about 2 hours later Vercel Analytics showed 4 visitors from LinkedIn. None of them started a Daily Challenge (database check); bot and pass & play games are not recorded, so what they did on the site is unknown |
 | 2026-12-29 | Real-player measurement (owner's request): anonymous game reports for two-player and bot games, replayed and checked by the server (`played_games` table, 8 server tests), a privacy note on the home screen, and `npm run stats` for players, returning players, games and humans vs AI Level 1. Checked end to end in a browser against a local database, then deployed (additive migration, API, web); a test report on the live site was stored and scored correctly. The owner's and test browsers are excluded, so the count starts at zero on 2026-12-29 |
+| 2026-12-30 | First players recorded by `npm run stats`: 3 unique browsers in the first day (2 Daily Challenge games, 1 two-player game, all between 00:53 and 03:16 New York time), owner and test browsers excluded. Too few to say anything about retention |
+| 2026-12-30 | All-time Daily rating (owner's idea; Claude chose the method): Glicko-1, the way chess sites rate puzzles. Each day's challenge has its own rating, so a win on a day most players lose counts for more; the board sorts by rating minus twice its uncertainty. Stored as 4 columns per player and 2 per day, no history table; `npm run ratings:rebuild` recomputes everything from Daily entries. 10 new tests (86 in all), checked in a browser against a local database |
 
 ## 4. Architecture
 
@@ -186,6 +188,16 @@ Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (H
   players, returning players, active players, games by mode and humans vs AI Level 1 with a 95% interval, and
   leaves out the owner's and test browsers. A "player" is a browser (anonymous id), which is what the numbers
   should be called.
+- **An all-time Daily rating with Glicko-1, not a points total or a win count** (owner asked for a fair,
+  skill-based ranking that stays small in the database; Claude chose the method). A points total rewards
+  playing every day more than playing well, and win counts ignore that some rulesets are much harder than
+  others. Everyone plays the same position against the same bot each day, so each day is rated as an opponent,
+  as chess sites do for puzzles: losing to an easy day costs more than losing to a hard one. A quick win scores
+  higher than a slow one (from 1 down to 0.6 at 100 moves), and a ranked game given up with Reset counts as a
+  loss. The board sorts by rating minus twice its uncertainty (RD), so one lucky day does not top it, and RD
+  grows back while a player is away. Storage: rating and RD are 4 bytes each, so a player costs about 14 more
+  bytes and a day 8; no rating history is kept, because it can be rebuilt from Daily entries in finish order
+  (a test checks that the rebuild matches the live updates).
 
 ## 6. Results (all measured)
 
@@ -407,6 +419,10 @@ match would be caught about 95% of the time.
 - Few real users yet: one player in the database (the owner) and 4 visitors from LinkedIn on 2026-12-29.
   Visitor counting started on 2026-12-29; games against the bot were not recorded before game reports
   (2026-12-29). A "player" in `npm run stats` is a browser, so one person on two devices counts twice.
+- The all-time rating is only as good as the number of players per day: with a handful of players a day's own
+  rating moves a lot, and early players of a day face a less certain opponent. The board query scans every
+  rated player on each request (fine for thousands; needs a cached table beyond that). The speed bonus
+  (1 down to 0.6) is a judgment call, not fitted to data.
 
 ## 10. How to keep this up to date
 

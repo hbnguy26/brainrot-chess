@@ -1,5 +1,5 @@
 import type {
-  DailyGameDTO, DailyMoveRequest, DailyMoveResponse, ErrorCode, ErrorDTO, LeaderboardDTO, MyDailyDTO, ResetDailyRequest,
+  DailyGameDTO, DailyMoveRequest, DailyMoveResponse, ErrorCode, ErrorDTO, LeaderboardDTO, RatingsDTO, MyDailyDTO, ResetDailyRequest,
 } from '@brainrot/contracts';
 
 // Same origin by default (Vite proxies /api to the server in dev). Override for a separate API host.
@@ -28,6 +28,7 @@ export const api = {
   move: (gameId: string, body: DailyMoveRequest) =>
     call<DailyMoveResponse>(`/api/daily/games/${gameId}/moves`, { method: 'POST', body: JSON.stringify(body) }),
   leaderboard: (day: string) => call<LeaderboardDTO>(`/api/daily/${day}/leaderboard`),
+  ratings: (playerId: string) => call<RatingsDTO>(`/api/ratings?playerId=${encodeURIComponent(playerId)}`),
   feedback: (message: string) =>
     call<{ ok: true }>('/api/feedback', { method: 'POST', body: JSON.stringify({ message }) }),
 };

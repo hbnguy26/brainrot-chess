@@ -63,6 +63,10 @@ export function createApp(daily: DailyService, opts: { corsOrigins?: readonly st
     c.json(await daily.leaderboard(c.req.valid('param').day)),
   );
 
+  app.get('/api/ratings', zValidator('query', PlayerQuery.partial(), badRequest), async (c) =>
+    c.json(await daily.ratings(c.req.valid('query').playerId)),
+  );
+
   const feedback = opts.feedback;
   if (feedback) {
     app.post('/api/feedback', zValidator('json', FeedbackRequest, badRequest), async (c) => {

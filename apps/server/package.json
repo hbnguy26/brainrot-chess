@@ -8,7 +8,8 @@
     "start": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/index.ts",
     "job:daily": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/jobs/daily.ts",
     "check": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/jobs/check-db.ts",
-    "stats": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/jobs/usage-stats.ts"
+    "stats": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/jobs/usage-stats.ts",
+    "ratings:rebuild": "tsx --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local src/jobs/rebuild-ratings.ts"
   },
   "dependencies": {
     "@brainrot/contracts": "*",

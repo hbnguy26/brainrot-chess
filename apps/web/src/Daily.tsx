@@ -32,11 +32,13 @@ export function RuleChips({ rules }: { rules: Parameters<typeof cursedPairs>[0] 
 /** Shown on the setup screen. Renders nothing if the API is unreachable (e.g. static hosting). */
 export function DailyCard({ onPlay }: { onPlay: () => void }) {
   const [me, setMe] = useState<MyDailyDTO | null>(null);
+  const [ratings, setRatings] = useState<RatingsDTO | null>(null);
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
   useEffect(() => {
     setFailed(false);
     api.me(getPlayerId()).then(setMe).catch(() => setFailed(true));
+    api.ratings(getPlayerId()).then(setRatings).catch(() => {}); // the board is a bonus: no error if it fails
   }, [tries]);
   if (!me) {
     return (
@@ -65,7 +67,51 @@ export function DailyCard({ onPlay }: { onPlay: () => void }) {
         {me.streak > 0 && <> · {me.streak}-day streak</>}
       </div>
       <button className="start small" onClick={onPlay}>{label}</button>
+      {ratings && <TopPlayers ratings={ratings} finished={!!me.finished} />}
     </section>
+  );
+}
+
+/** All-time top 5 on the home screen, for everyone: seeing the number to beat is the reason to play. */
+function TopPlayers({ ratings, finished }: { ratings: RatingsDTO; finished: boolean }) {
+  const top = ratings.top.slice(0, 5);
+  const mine = ratings.me;
+  const inTop = !!mine && top.some((r) => r.rank === mine.rank && r.name === mine.name);
+  return (
+    <div className="top-players">
+      <div className="top-title">All-time top players</div>
+      {top.length === 0 ? (
+        <p className="fine">No ratings yet. Finish today's challenge to be the first on the board.</p>
+      ) : (
+        <table className="lb compact">
+          <tbody>
+            {top.map((r, i) => (
+              <tr key={i} className={inTop && r.rank === mine!.rank && r.name === mine!.name ? 'me' : ''}>
+                <td>{r.rank}</td>
+                <td>{r.name}</td>
+                <td className="num">{ratingText(r)}</td>
+              </tr>
+            ))}
+            {mine && !inTop && (
+              <tr className="me">
+                <td>{mine.rank}</td>
+                <td>{mine.name} (you)</td>
+                <td className="num">{ratingText(mine)}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
+      {top.length > 0 && (
+        <p className="fine">
+          {mine
+            ? `You: ${ratingText(mine)}, #${mine.rank} of ${ratings.total}.`
+            : finished
+              ? 'Your rating appears after your first rated game.'
+              : `${ratings.total} rated ${ratings.total === 1 ? 'player' : 'players'}. Your first game each day is rated: play to get on the board.`}
+        </p>
+      )}
+    </div>
   );
 }
 

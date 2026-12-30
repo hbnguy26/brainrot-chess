@@ -6,6 +6,7 @@ export const API_VERSION = 1;
 
 const square = z.number().int().min(0).max(63);
 const playerId = z.uuid();
+const rulesCode = z.string().regex(/^[pnbrqk]{6}$/);
 export const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /* ----------------------------------------------------------- requests */
@@ -25,6 +26,33 @@ export type ResetDailyRequest = z.infer<typeof ResetDailyRequest>;
 /** A player's message from the in-app feedback form. Keep the limit in step with FEEDBACK_MAX_LENGTH in @brainrot/db. */
 export const FeedbackRequest = z.object({ message: z.string().trim().min(1).max(2000) });
 export type FeedbackRequest = z.infer<typeof FeedbackRequest>;
+
+/** Most plies a reported game may hold (a real game ends long before: 50 quiet moves is a draw). */
+export const MAX_REPORT_PLIES = 1000;
+/** Chaos mode re-rolls the rules after every 6th ply (3 full moves). Keep in step with apps/web. */
+export const CHAOS_EVERY = 6;
+
+/**
+ * Anonymous record of a game played in the browser (two players, or against a bot), for usage
+ * statistics. Sent when the game ends or the player leaves it; sent again with the same gameId if
+ * the game goes on. The server replays the moves itself and works out the result: the client's
+ * word is never taken for it.
+ */
+export const GameReportRequest = z
+  .object({
+    playerId,
+    gameId: z.uuid(),
+    mode: z.enum(['pvp', 'bot']),
+    /** the bot level for mode 'bot'; null for two players */
+    opponent: z.enum(['easy', 'medium', 'hard', 'expert', 'ai1']).nullable(),
+    rules: rulesCode,
+    chaos: z.boolean(),
+    moves: z.array(z.tuple([square, square])).max(MAX_REPORT_PLIES),
+    /** Chaos mode only: the rules in force after the given ply. */
+    changes: z.array(z.object({ ply: z.number().int().min(1), rules: rulesCode })).max(MAX_REPORT_PLIES / CHAOS_EVERY),
+  })
+  .refine((r) => (r.mode === 'pvp') === (r.opponent === null), { message: 'opponent is set exactly for bot games' });
+export type GameReportRequest = z.infer<typeof GameReportRequest>;
 
 /* ---------------------------------------------------------- responses */
 

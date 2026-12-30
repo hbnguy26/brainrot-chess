@@ -241,3 +241,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 .daily-wait { min-height: 150px; }
 button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--indigo); text-decoration: underline; font: inherit; cursor: pointer; }
 .seg button:disabled { opacity: 0.6; cursor: progress; }
+.fine.privacy { margin-top: 14px; font-size: 12px; }

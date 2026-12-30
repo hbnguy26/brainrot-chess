@@ -82,6 +82,8 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-27 | Waiting states (owner's report: the Daily card and the AI Level 1 button appeared only after a silent delay). Measured on the live site: the Daily API took 0.7–2.2 s and the model check 1.8 s. Now the Daily card shows "Loading today's challenge…" and a Try again link on failure, the AI Level 1 button shows as loading until the model check answers (the check now starts on the home screen), and the first AI move says it is loading the AI. Checked in a browser with the network slowed on purpose; deployed the same day and checked on the live site with the real AI |
 | 2026-12-27 | Usage check and visitor counting. A read-only query on the production database showed one player so far (the owner): 3 Daily games started, none finished, 0 practice resets. Games against the bot are not stored on the server, and visits were not counted at all. Added Vercel Web Analytics (cookieless page views; left out of the CrazyGames build). It only went live on 2026-12-29: enabling it in the Vercel dashboard needs one more deploy before the script is served |
 | 2026-12-29 | Fixed Chaos-mode captions (owner's report): the "rules re-rolled" caption stayed on the board instead of fading. Checked in a browser, with and without reduced motion; deployed the same day and checked on the live site |
+| 2026-12-29 | First outside visitors: the owner shared the game on LinkedIn; about 2 hours later Vercel Analytics showed 4 visitors from LinkedIn. None of them started a Daily Challenge (database check); bot and pass & play games are not recorded, so what they did on the site is unknown |
+| 2026-12-29 | Real-player measurement (owner's request): anonymous game reports for two-player and bot games, replayed and checked by the server (`played_games` table, 8 server tests), a privacy note on the home screen, and `npm run stats` for players, returning players, games and humans vs AI Level 1. Checked end to end in a browser against a local database, then deployed (additive migration, API, web); a test report on the live site was stored and scored correctly. The owner's and test browsers are excluded, so the count starts at zero on 2026-12-29 |
 
 ## 4. Architecture
 
@@ -175,6 +177,15 @@ Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (H
   CrazyGames Developer Terms showed that a game left in Basic Launch stays only until CrazyGames removes it, and
   staying longer means Full Launch with ad revenue, which the owner's F-1 status rules out for now. On Reddit the
   community is a subreddit the owner moderates, which outlives any single app version. Plan in `docs/reddit-plan.md`; on hold since 2026-12-23 (owner's decision).
+
+- **Measure real players, not page views, and never take the browser's word for a result** (owner's request,
+  2026-12-29: numbers that can go on a resume). Page views say little, so every game played in the browser is
+  reported anonymously (rules, moves, result; no names or emails) to `POST /api/games/report`. The server replays
+  the moves with the rules engine and works out the result itself, so a stored game is always a legal game; Chaos
+  re-rolls are checked too (only after every 6th ply, never leaving the mover in check). `npm run stats` reports
+  players, returning players, active players, games by mode and humans vs AI Level 1 with a 95% interval, and
+  leaves out the owner's and test browsers. A "player" is a browser (anonymous id), which is what the numbers
+  should be called.
 
 ## 6. Results (all measured)
 
@@ -393,8 +404,9 @@ match would be caught about 95% of the time.
   a normal bot level for now.
 - Training/validation split is by position, not by game, so validation loss is slightly optimistic; the arena on
   held-out rulesets is the real measure.
-- No real users yet: one player in the database (the owner). Visitor counting started on 2026-12-29, so there
-  are no earlier visit numbers; games against the bot are not recorded anywhere.
+- Few real users yet: one player in the database (the owner) and 4 visitors from LinkedIn on 2026-12-29.
+  Visitor counting started on 2026-12-29; games against the bot were not recorded before game reports
+  (2026-12-29). A "player" in `npm run stats` is a browser, so one person on two devices counts twice.
 
 ## 10. How to keep this up to date
 

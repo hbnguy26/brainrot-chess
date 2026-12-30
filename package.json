@@ -20,6 +20,7 @@
     "db:migrate": "npm run migrate -w @brainrot/db",
     "db:studio": "npm run studio -w @brainrot/db",
     "db:check": "npm run check -w @brainrot/server",
+    "stats": "npm run stats -w @brainrot/server --",
     "job:daily": "npm run job:daily -w @brainrot/server",
     "ml:tune": "npm run tune -w @brainrot/ml --",
     "ml:bootstrap": "npm run bootstrap -w @brainrot/ml --",

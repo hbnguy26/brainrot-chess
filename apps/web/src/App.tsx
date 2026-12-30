@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   type GameState, type Move, type PieceType, type Rules,
   CLASSIC_RULES, type Difficulty, PIECE_TYPES, getStatus, inCheck, legalMoves, makeMove, newGame, other,
@@ -10,6 +10,7 @@ import { useCopy } from './util';
 import { botMoveAsync, cancelBotMove } from './bot-client';
 import { ON_CRAZYGAMES } from './target';
 import { type SavedGame, gameText, loadGame, saveGame } from './game-record';
+import { buildReport, sendReport } from './report';
 
 type Mode = 'pvp' | 'bot';
 type Level = Difficulty | 'ai';
@@ -28,7 +29,7 @@ const LEVELS: { id: Level; label: string; hint: string }[] = [
   { id: 'ai', label: 'AI Level 1', hint: 'A neural network that learned from 591,230 positions across thousands of rulesets. Thinks several seconds per move' },
 ];
 
-const CHAOS_EVERY = 6; // plies = 3 full moves
+const CHAOS_EVERY = 6; // plies = 3 full moves. Keep in step with CHAOS_EVERY in @brainrot/contracts (the server checks it)
 
 // Ruleset lives in the hash, e.g. #r-nnbrqk or #r-nnbrqk-chaos, so links work on any static host.
 function readUrl(): { config: Config; shared: boolean } {
@@ -49,7 +50,7 @@ export default function App() {
   const [gameId, setGameId] = useState(0);
   const [screen, setScreen] = useState<'setup' | 'game' | 'daily'>('setup');
   // a game restored from this device (Resume), used once as the Game's starting history
-  const [resume, setResume] = useState<GameState[] | null>(null);
+  const [resume, setResume] = useState<{ history: GameState[]; gameId?: string } | null>(null);
   const saved = useMemo(() => (screen === 'setup' ? loadGame<Config>() : null), [screen]);
 
   if (screen === 'daily') return <DailyGame onExit={() => setScreen('setup')} />;
@@ -64,7 +65,7 @@ export default function App() {
         onResume={() => {
           if (!saved) return;
           setConfig(saved.config);
-          setResume(saved.history);
+          setResume({ history: saved.history, gameId: saved.gameId });
           setGameId((g) => g + 1);
           setScreen('game');
         }}
@@ -80,7 +81,8 @@ export default function App() {
     <Game
       key={gameId}
       config={config}
-      initialHistory={resume}
+      initialHistory={resume?.history ?? null}
+      initialGameId={resume?.gameId}
       onRematch={() => {
         setResume(null);
         setGameId((g) => g + 1);
@@ -230,6 +232,10 @@ function Setup(props: {
           </button>
         )}
       </div>
+      <p className="fine privacy">
+        Games are counted anonymously (rules, moves, result) so we can see how the game is played.
+        No names, no emails.
+      </p>
       </div>
       </div>
     </main>
@@ -260,13 +266,47 @@ function ResumeCard(props: { saved: SavedGame<Config>; onResume: () => void }) {
   );
 }
 
-function Game(props: { config: Config; initialHistory: GameState[] | null; onRematch: () => void; onExit: () => void }) {
+function Game(props: {
+  config: Config;
+  initialHistory: GameState[] | null;
+  initialGameId?: string;
+  onRematch: () => void;
+  onExit: () => void;
+}) {
   const { config } = props;
   const [history, setHistory] = useState<GameState[]>(() => props.initialHistory ?? [newGame(config.rules)]);
+  const [gameId] = useState(() => props.initialGameId ?? crypto.randomUUID());
   // Save after every move, on this device only, so a reload or closed tab does not lose the game.
   useEffect(() => {
-    if (history.length > 1) saveGame(config, history);
-  }, [config, history]);
+    if (history.length > 1) saveGame(config, history, gameId);
+  }, [config, history, gameId]);
+
+  // Anonymous usage statistics (see report.ts): sent when the game ends, and when the player leaves it
+  // (Home, Rematch, closing or hiding the tab). Sent again only if the game changed since.
+  const latest = useRef(history);
+  latest.current = history;
+  const sentPlies = useRef(0);
+  const report = useRef(() => {});
+  report.current = () => {
+    const h = latest.current;
+    if (h.length < 2 || h.length - 1 === sentPlies.current) return;
+    sentPlies.current = h.length - 1;
+    sendReport(buildReport(
+      { gameId, mode: config.mode, opponent: config.level === 'ai' ? 'ai1' : config.level, chaos: config.chaos },
+      h,
+    ));
+  };
+  useEffect(() => {
+    const onHide = () => document.visibilityState === 'hidden' && report.current();
+    const onPageHide = () => report.current();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+      report.current();
+    };
+  }, []);
   const record = useCopy();
   const state = history[history.length - 1];
   const [selected, setSelected] = useState<number | null>(null);
@@ -277,6 +317,9 @@ function Game(props: { config: Config; initialHistory: GameState[] | null; onRem
   const status = useMemo(() => getStatus(state), [state]);
   const moves = useMemo(() => (selected === null ? [] : legalMoves(state, selected)), [state, selected]);
   const over = status.kind !== 'playing';
+  useEffect(() => {
+    if (over) report.current();
+  }, [over]);
   const humanTurn = config.mode === 'pvp' || state.turn === 'w';
 
   function play(move: Move) {

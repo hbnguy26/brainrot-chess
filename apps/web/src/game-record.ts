@@ -79,11 +79,13 @@ export interface SavedGame<C> {
   config: C;
   history: GameState[];
   savedAt: number;
+  /** id of the game in usage statistics, so a resumed game stays one game (missing in older saves) */
+  gameId?: string;
 }
 
-export function saveGame<C>(config: C, history: GameState[]) {
+export function saveGame<C>(config: C, history: GameState[], gameId?: string) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ config, history, savedAt: Date.now() } satisfies SavedGame<C>));
+    localStorage.setItem(KEY, JSON.stringify({ config, history, savedAt: Date.now(), gameId } satisfies SavedGame<C>));
   } catch {
     // storage full or blocked (private mode, some iframes): the game still plays, it just isn't saved
   }

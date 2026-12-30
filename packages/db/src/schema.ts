@@ -14,6 +14,8 @@ export const gameResult = pgEnum('game_result', ['white', 'black', 'draw']);
 export const players = pgTable('players', {
   id: uuid('id').primaryKey(),
   displayName: text('display_name'),
+  /** The owner's and test browsers: left out of usage statistics (npm run stats). */
+  excludedFromStats: boolean('excluded_from_stats').notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -150,5 +152,41 @@ export const feedback = pgTable(
   (t) => [
     index('feedback_created_at_idx').on(t.createdAt),
     check('feedback_message_length', sql`char_length(${t.message}) between 1 and ${sql.raw(String(FEEDBACK_MAX_LENGTH))}`),
+  ],
+);
+
+/**
+ * Games played in the browser (two players, or against a bot), reported anonymously for usage
+ * statistics. One row per game, updated if the game goes on. The server replayed every move and
+ * computed the result itself, so a row is always a legal game. Daily Challenge games live in `games`.
+ */
+export const playedGames = pgTable(
+  'played_games',
+  {
+    /** generated in the browser, one per game */
+    id: uuid('id').primaryKey(),
+    playerId: uuid('player_id').notNull().references(() => players.id),
+    mode: text('mode').notNull(),
+    /** bot level ('easy' | 'medium' | 'hard' | 'expert' | 'ai1'); null for two players */
+    opponent: text('opponent'),
+    /** rules at the start (Chaos mode changes them later; see `replay`) */
+    rulesCode: rulesetCode('rules_code').notNull(),
+    chaos: boolean('chaos').notNull(),
+    plies: smallint('plies').notNull(),
+    /** set once the game is over (as replayed by the server) */
+    result: gameResult('result'),
+    endReason: text('end_reason'),
+    /** the whole game: "v1;<rules>;<from>-<to>,...;<ply>=<rules>,..." (same as the in-app replay code) */
+    replay: text('replay').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('played_games_player_idx').on(t.playerId, t.startedAt),
+    index('played_games_started_idx').on(t.startedAt),
+    check('played_games_mode', sql`${t.mode} in ('pvp', 'bot')`),
+    check('played_games_opponent', sql`(${t.mode} = 'pvp') = (${t.opponent} is null)`),
+    check('played_games_result_finished', sql`(${t.result} is null) = (${t.finishedAt} is null)`),
   ],
 );

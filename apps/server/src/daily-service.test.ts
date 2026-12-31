@@ -272,10 +272,13 @@ describe('finishing, ranking, streaks, stats', () => {
     const first = await daily.getStats(day);
     expect(first.games).toBe(0);
     expect(first.winRate).toBeNull();
-    await daily.start(randomUUID());
-    expect((await daily.getStats(day)).games).toBe(0); // still cached
+    // Nothing changed: the cached row is served as it is.
+    expect((await daily.getStats(day)).computedAt).toBe(first.computedAt);
+    clock = new Date(clock.getTime() + 60_000);
+    expect((await daily.getStats(day)).computedAt).toBe(first.computedAt);
+    // Past the TTL it is recomputed even without a change.
     clock = new Date(clock.getTime() + DEFAULT_DAILY.statsTtlMs + 1);
-    expect((await daily.getStats(day)).games).toBe(1);
+    expect((await daily.getStats(day)).computedAt).not.toBe(first.computedAt);
   });
 });
 
@@ -404,6 +407,20 @@ describe('all-time rating', () => {
     const mine = await (await app.request(`/api/ratings?playerId=${p}`)).json();
     expect(mine.me).toMatchObject({ rank: 1 });
     expect((await app.request('/api/ratings?playerId=nope')).status).toBe(400);
+  });
+});
+
+describe('cached daily numbers', () => {
+  it('a new ranked game or a finished one makes the cached numbers recompute at once', async () => {
+    const day = (await daily.todayChallenge()).day;
+    expect((await daily.getStats(day)).games).toBe(0); // cached as 0
+    const p = randomUUID();
+    await daily.start(p);
+    expect((await daily.getStats(day)).games).toBe(1);
+    expect((await daily.getStats(day)).finished).toBe(0);
+    const q = randomUUID();
+    await playToEnd(q);
+    expect(await daily.getStats(day)).toMatchObject({ games: 2, finished: 1 });
   });
 });
 

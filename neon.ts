@@ -18,6 +18,9 @@ export default defineConfig({
         // The CrazyGames build calls this API directly from its iframe (apps/web: npm run build:crazygames).
         // The main site needs no CORS: Vercel proxies /api on the same origin. Not a secret.
         CORS_ORIGIN: { value: "https://crazygames.com,https://*.crazygames.com", required: false },
+        // "Sign in with Google": the OAuth client id from Google Cloud. Public by design (every login page
+        // shows it), so it may sit in .env.local. Unset = no Google button; Lichess sign-in needs nothing.
+        GOOGLE_CLIENT_ID: { value: process.env.GOOGLE_CLIENT_ID, required: false },
       },
     },
   },

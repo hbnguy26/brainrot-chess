@@ -1,4 +1,5 @@
 import type {
+  AccountDTO, AuthConfigDTO, LichessSignInRequest, SignInResponse,
   DailyGameDTO, DailyMoveRequest, DailyMoveResponse, ErrorCode, ErrorDTO, LeaderboardDTO, RatingsDTO, MyDailyDTO, ResetDailyRequest,
 } from '@brainrot/contracts';
 
@@ -28,6 +29,14 @@ export const api = {
   move: (gameId: string, body: DailyMoveRequest) =>
     call<DailyMoveResponse>(`/api/daily/games/${gameId}/moves`, { method: 'POST', body: JSON.stringify(body) }),
   leaderboard: (day: string) => call<LeaderboardDTO>(`/api/daily/${day}/leaderboard`),
+  authConfig: () => call<AuthConfigDTO>('/api/auth/config'),
+  account: (playerId: string) => call<AccountDTO>(`/api/players/me?playerId=${encodeURIComponent(playerId)}`),
+  setName: (playerId: string, name: string) =>
+    call<AccountDTO>('/api/players/name', { method: 'POST', body: JSON.stringify({ playerId, name }) }),
+  signInGoogle: (playerId: string, credential: string) =>
+    call<SignInResponse>('/api/auth/google', { method: 'POST', body: JSON.stringify({ playerId, credential }) }),
+  signInLichess: (body: LichessSignInRequest) =>
+    call<SignInResponse>('/api/auth/lichess', { method: 'POST', body: JSON.stringify(body) }),
   ratings: (playerId: string) => call<RatingsDTO>(`/api/ratings?playerId=${encodeURIComponent(playerId)}`),
   feedback: (message: string) =>
     call<{ ok: true }>('/api/feedback', { method: 'POST', body: JSON.stringify({ message }) }),
@@ -48,4 +57,17 @@ export function getPlayerId(): string {
   } catch {
     return (fallbackId ??= crypto.randomUUID());
   }
+}
+
+/**
+ * Use another player id from now on: the one a sign-in returned, or a fresh anonymous one on sign-out.
+ * Every screen reads the id when it loads, so the page reloads to pick it up everywhere at once.
+ */
+export function switchPlayer(id: string) {
+  try {
+    localStorage.setItem(KEY, id);
+  } catch {
+    fallbackId = id;
+  }
+  location.reload();
 }

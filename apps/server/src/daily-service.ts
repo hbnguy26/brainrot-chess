@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   DailyChallengeDTO, DailyGameDTO, DailyMoveRequest, DailyMoveResponse, DailyStatsDTO, FinishedDTO, LeaderboardDTO,
-  LeaderboardRowDTO, MyDailyDTO, RatingChangeDTO, RatingRowDTO, RatingsDTO, ResetDailyRequest,
+  BadgesDTO, LeaderboardRowDTO, MyDailyDTO, RatingChangeDTO, RatingRowDTO, RatingsDTO, ResetDailyRequest,
 } from '@brainrot/contracts';
 import {
   type Db, MAX_DAILY_ATTEMPTS, dailyAttempts, dailyChallenges, dailyEntries, dailyStats, games, moves, players, rulesets,
@@ -112,6 +112,8 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
       ? { rating: START_RATING, rd: START_RD }
       : { rating: p.rating, rd: rdAfter(p.rd, away) };
     const next = rateGame(before, d, performance(result, plies));
+    // A ranked game just ended: today's cached numbers (games, wins) are stale. The next read recomputes them.
+    await tx.delete(dailyStats).where(eq(dailyStats.day, day));
     await tx.update(dailyChallenges).set({ rating: next.day.rating, ratingRd: next.day.rd }).where(eq(dailyChallenges.day, day));
     await tx.update(players)
       .set({ rating: next.player.rating, ratingRd: next.player.rd, ratedDays: p.days + 1, ratedDay: day })
@@ -145,6 +147,7 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
         const gameId = await newGame(tx, challenge, playerId, 1);
         // The (day, player_id) primary key makes a second ranked entry for today impossible.
         await tx.insert(dailyEntries).values({ day: challenge.day, playerId, gameId });
+        await tx.delete(dailyStats).where(eq(dailyStats.day, challenge.day)); // "N played today" is stale now
         return { attempt: 1, gameId };
       });
       return loadGame(current.gameId, challenge, current.attempt);
@@ -290,6 +293,51 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
     return last.last_day === day || last.last_day === addDays(day, -1) ? last.streak : 0;
   }
 
+  /** Minimum streak worth a badge. */
+  const STREAK_BADGE = 3;
+
+  /**
+   * Badges for the players on a board, worked out from data that is already stored (nothing is kept for
+   * them): a streak of finished Dailies ending today or yesterday, the crown for yesterday's best winning
+   * score, and a linked Lichess account. Three queries for the whole board, not three per row.
+   */
+  async function badgesFor(ids: string[]): Promise<Map<string, BadgesDTO>> {
+    const out = new Map<string, BadgesDTO>();
+    if (ids.length === 0) return out;
+    const day = today();
+    const yesterday = addDays(day, -1);
+    const list = sql.join([...new Set(ids)].map((id) => sql`${id}::uuid`), sql`, `);
+    const rows = async <T>(q: ReturnType<typeof sql>) => {
+      const res = await db.execute(q);
+      return ((res as { rows?: unknown[] }).rows ?? res) as T[];
+    };
+    const add = (id: string, b: BadgesDTO) => out.set(id, { ...out.get(id), ...b });
+
+    const streaks = await rows<{ player_id: string; n: number; last_day: string }>(sql`
+      with d as (
+        select player_id, day from daily_entries
+         where player_id in (${list}) and finished_at is not null and day <= ${day}::date
+      ),
+      islands as (
+        select player_id, day, day - (row_number() over (partition by player_id order by day))::int as island from d
+      ),
+      runs as (select player_id, count(*)::int as n, max(day) as last_day from islands group by player_id, island)
+      select distinct on (player_id) player_id, n, last_day::text from runs order by player_id, last_day desc`);
+    for (const r of streaks) {
+      if (r.n >= STREAK_BADGE && (r.last_day === day || r.last_day === yesterday)) add(r.player_id, { streak: r.n });
+    }
+
+    const crowns = await rows<{ player_id: string }>(sql`
+      select player_id from daily_entries
+       where day = ${yesterday}::date and won and player_id in (${list})
+         and score = (select max(score) from daily_entries where day = ${yesterday}::date and won)`);
+    for (const r of crowns) add(r.player_id, { crown: true });
+
+    const linked = await rows<{ id: string }>(sql`select id from players where id in (${list}) and lichess_id is not null`);
+    for (const r of linked) add(r.id, { lichess: true });
+    return out;
+  }
+
   async function me(playerId: string): Promise<MyDailyDTO> {
     const challenge = await todayChallenge();
     const [entry] = await db
@@ -378,9 +426,13 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
 
     // Standard competition ranking: equal scores share a rank (1, 2, 2, 4).
     const top: LeaderboardRowDTO[] = [];
+    const badges = await badgesFor(rows.map((r) => r.playerId));
     rows.forEach((r, i) => {
       const rank = i > 0 && r.score === rows[i - 1].score ? top[i - 1].rank : i + 1;
-      top.push({ rank, name: r.displayName ?? anonName(r.playerId), result: r.result!, plies: r.plies ?? 0 });
+      top.push({
+        rank, name: r.displayName ?? anonName(r.playerId), result: r.result!, plies: r.plies ?? 0,
+        ...(badges.has(r.playerId) && { badges: badges.get(r.playerId) }),
+      });
     });
     return { challenge, top, stats: await getStats(day) };
   }
@@ -406,12 +458,14 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
        order by pos, rated_days desc, id`);
     type Row = { id: string; display_name: string | null; rating: number; rd: number; rated_days: number; pos: number; total: number };
     const rows = ((res as { rows?: unknown[] }).rows ?? res) as Row[];
+    const badges = await badgesFor(rows.map((r) => r.id));
     const dto = (r: Row): RatingRowDTO => ({
       rank: r.pos,
       name: r.display_name ?? anonName(r.id),
       rating: Math.round(r.rating),
       provisional: r.rd > PROVISIONAL_RD,
       days: r.rated_days,
+      ...(badges.has(r.id) && { badges: badges.get(r.id) }),
     });
     const mine = rows.find((r) => r.id === playerId);
     return {
@@ -439,7 +493,7 @@ export function createDailyService({ db, config, now = () => new Date() }: Daily
 
   return {
     today, todayChallenge, ensureUpcoming, start, reset, move, me, leaderboard, getStats, computeStats, streakFor,
-    ratings, rebuildRatings,
+    ratings, rebuildRatings, badgesFor,
   };
 }
 

@@ -250,3 +250,29 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--indigo); ou
 button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--indigo); text-decoration: underline; font: inherit; cursor: pointer; }
 .seg button:disabled { opacity: 0.6; cursor: progress; }
 .fine.privacy { margin-top: 14px; font-size: 12px; }
+
+/* ------------------------------------------------ names, badges, sign-in */
+.account-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.account-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.account-card .fine, .name-prompt .fine { margin: 0; }
+.player-name { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.player-name .you { color: var(--muted); font-weight: 400; }
+.name-badge { font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.name-badge.streak { color: var(--madder); }
+.name-badge.lichess { color: var(--indigo); border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px; background: var(--paper); }
+.name-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.name-form input { flex: 1 1 160px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font: inherit; color: inherit; }
+.name-form input:focus { outline: 2px solid var(--indigo); outline-offset: 1px; }
+.name-form .start { margin: 0; }
+.name-form .fine { flex-basis: 100%; }
+.form-error { color: var(--madder); font-size: 14px; margin: 0; flex-basis: 100%; }
+.name-prompt { border: 1px solid var(--saffron); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--paper); }
+.name-prompt-title { font-family: var(--serif); font-weight: 600; font-size: 20px; }
+.sign-in { display: flex; flex-direction: column; gap: 8px; }
+.sign-in-buttons { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.google-button { min-height: 32px; }
+.lichess-button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; min-height: 32px; border: 1px solid #c9c9c9; border-radius: 999px; background: #fff; color: #222; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.lichess-button:hover { background: #f4f4f4; }
+.lichess-button:disabled { opacity: 0.6; cursor: default; }
+.confirm-out { display: inline-flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+button.link.danger { color: var(--madder); }

@@ -1,7 +1,7 @@
 // Database schema. See docs/database-plan.md for the reasoning behind each table.
 import { sql } from 'drizzle-orm';
 import {
-  boolean, char, check, date, index, integer, pgEnum, pgTable, primaryKey, real, smallint, text, timestamp, uuid,
+  boolean, char, check, date, index, integer, pgEnum, pgTable, primaryKey, real, smallint, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core';
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -13,7 +13,14 @@ export const gameResult = pgEnum('game_result', ['white', 'black', 'draw']);
 /** Anonymous players: the id is generated in the browser. No personal data. */
 export const players = pgTable('players', {
   id: uuid('id').primaryKey(),
+  /** Chosen by the player for the leaderboards (rules in apps/server/src/names.ts). Null = shown as anon-xxxx. */
   displayName: text('display_name'),
+  /**
+   * Sign-in: only the provider's account id is kept (Google's "sub", Lichess's user id), so a player can
+   * come back on another device. No email, picture or tokens are stored, and there is no sessions table.
+   */
+  googleSub: text('google_sub'),
+  lichessId: text('lichess_id'),
   /** The owner's and test browsers: left out of usage statistics (npm run stats). */
   excludedFromStats: boolean('excluded_from_stats').notNull().default(false),
   /** All-time Daily rating (Glicko-1, apps/server/src/rating.ts). Null until the first finished ranked game. */
@@ -23,7 +30,13 @@ export const players = pgTable('players', {
   ratedDays: smallint('rated_days').notNull().default(0),
   ratedDay: date('rated_day', { mode: 'string' }),
   createdAt: createdAt(),
-});
+}, (t) => [
+  // Partial indexes: anonymous players (nulls) take no index space.
+  uniqueIndex('players_google_sub_idx').on(t.googleSub).where(sql`${t.googleSub} is not null`),
+  uniqueIndex('players_lichess_id_idx').on(t.lichessId).where(sql`${t.lichessId} is not null`),
+  // Names are unique ignoring case, so nobody can pose as "Magnus" next to "magnus".
+  uniqueIndex('players_display_name_idx').on(sql`lower(${t.displayName})`).where(sql`${t.displayName} is not null`),
+]);
 
 export const rulesets = pgTable(
   'rulesets',

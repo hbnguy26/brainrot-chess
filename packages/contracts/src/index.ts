@@ -27,6 +27,23 @@ export type ResetDailyRequest = z.infer<typeof ResetDailyRequest>;
 export const FeedbackRequest = z.object({ message: z.string().trim().min(1).max(2000) });
 export type FeedbackRequest = z.infer<typeof FeedbackRequest>;
 
+/** A leaderboard name. The server applies the full rules (apps/server/src/names.ts); this only bounds the size. */
+export const SetNameRequest = z.object({ playerId, name: z.string().max(64) });
+export type SetNameRequest = z.infer<typeof SetNameRequest>;
+
+/** Sign in with Google: the ID token ("credential") from Google Identity Services, checked by the server. */
+export const GoogleSignInRequest = z.object({ playerId, credential: z.string().min(20).max(4096) });
+export type GoogleSignInRequest = z.infer<typeof GoogleSignInRequest>;
+
+/** Sign in with Lichess (OAuth with PKCE): the server swaps the code for a token, reads the account id, revokes it. */
+export const LichessSignInRequest = z.object({
+  playerId,
+  code: z.string().min(1).max(512),
+  codeVerifier: z.string().regex(/^[A-Za-z0-9\-._~]{43,128}$/),
+  redirectUri: z.url().max(300),
+});
+export type LichessSignInRequest = z.infer<typeof LichessSignInRequest>;
+
 /** Most plies a reported game may hold (a real game ends long before: 50 quiet moves is a draw). */
 export const MAX_REPORT_PLIES = 1000;
 /** Chaos mode re-rolls the rules after every 6th ply (3 full moves). Keep in step with apps/web. */
@@ -106,6 +123,7 @@ export interface RatingChangeDTO {
 export interface RatingRowDTO {
   rank: number;
   name: string;
+  badges?: BadgesDTO;
   rating: number;
   /** Few games or a long break: the rating is still uncertain, shown as "1540?". */
   provisional: boolean;
@@ -147,9 +165,42 @@ export interface DailyStatsDTO {
   computedAt: string;
 }
 
+/** Earned automatically, never chosen: nothing is stored for them. */
+export interface BadgesDTO {
+  /** Finished the Daily this many days in a row (shown from 3). */
+  streak?: number;
+  /** Won yesterday's challenge with the best score. */
+  crown?: boolean;
+  /** Signed in with a Lichess account. */
+  lichess?: boolean;
+}
+
+export interface AccountDTO {
+  /** The chosen leaderboard name, null while the player is shown as anon-xxxx. */
+  name: string | null;
+  /** How the player appears now: the chosen name or anon-xxxx. */
+  shownAs: string;
+  google: boolean;
+  lichess: boolean;
+}
+
+export interface SignInResponse {
+  /** The player id to use from now on. Differs from the one sent when the account already had a player. */
+  playerId: string;
+  switched: boolean;
+  account: AccountDTO;
+}
+
+export interface AuthConfigDTO {
+  /** Google OAuth client id, or null when Google sign-in is not set up. */
+  googleClientId: string | null;
+  lichess: boolean;
+}
+
 export interface LeaderboardRowDTO {
   rank: number;
   name: string;
+  badges?: BadgesDTO;
   result: GameResult;
   plies: number;
 }

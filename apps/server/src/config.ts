@@ -20,7 +20,13 @@ export interface Config {
   corsOrigins: string[];
   daily: DailyConfig;
   feedback: FeedbackConfig;
+  /** Google OAuth client id (GOOGLE_CLIENT_ID, public). Unset = no Google sign-in. */
+  googleClientId?: string;
+  /** Origins Lichess may send a player back to after sign-in (SITE_ORIGIN, comma-separated). */
+  siteOrigins: string[];
 }
+
+export const DEFAULT_SITE_ORIGINS = ['https://brainrot-chess.vercel.app'];
 
 export const DEFAULT_DAILY: DailyConfig = {
   timeZone: 'America/New_York',
@@ -46,6 +52,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       timeZone: env.DAILY_TIMEZONE ?? DEFAULT_DAILY.timeZone,
       epoch: env.DAILY_EPOCH ?? DEFAULT_DAILY.epoch,
     },
+    googleClientId: env.GOOGLE_CLIENT_ID?.trim() || undefined,
+    siteOrigins: env.SITE_ORIGIN ? env.SITE_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean) : DEFAULT_SITE_ORIGINS,
     feedback: {
       ...DEFAULT_FEEDBACK,
       emailTo: env.FEEDBACK_EMAIL_TO || undefined,

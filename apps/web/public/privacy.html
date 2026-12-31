@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy · Brainrot Chess</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>" />
+  <style>
+    body { background: #f5efe3; color: #2b2118; font: 17px/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif; margin: 0; }
+    main { max-width: 680px; margin: 0 auto; padding: 40px 20px 60px; }
+    h1 { font-family: 'Iowan Old Style', Palatino, Georgia, serif; font-size: 34px; margin: 0 0 4px; }
+    h2 { font-family: 'Iowan Old Style', Palatino, Georgia, serif; font-size: 22px; margin: 28px 0 6px; }
+    p, li { color: #2b2118; }
+    .muted { color: #76675a; font-size: 15px; }
+    a { color: #22375a; }
+    ul { padding-left: 22px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacy</h1>
+  <p class="muted">Brainrot Chess · last updated 2026-12-30</p>
+
+  <p>Brainrot Chess keeps as little about you as it can. There are no ads, and nothing is sold or shared.</p>
+
+  <h2>What is kept</h2>
+  <ul>
+    <li><b>A random player id.</b> Your browser makes it the first time you visit and keeps it in its local
+      storage. It is how the game knows your Daily Challenge games, rating and streak are yours.</li>
+    <li><b>The games you play:</b> the rules, the moves, the result and when they were played. Daily Challenge
+      games feed the leaderboards; all games feed anonymous usage counts.</li>
+    <li><b>Your leaderboard name</b>, only if you choose one. Until then you are shown as "anon-" and four
+      characters that cannot be turned back into your id.</li>
+    <li><b>If you sign in</b> (optional): only the account id that Google or Lichess gives for your account,
+      so you can get the same player back on another device. Not your email, picture, real name or password.
+      For Lichess, the access token is used once to read that id and is revoked straight away.</li>
+    <li><b>Feedback you send</b> with the in-game Feedback button, which is also emailed to the developer.</li>
+  </ul>
+
+  <h2>Visitor counts</h2>
+  <p>Page visits are counted with Vercel Web Analytics, which counts visits without cookies.</p>
+
+  <h2>Signing out and deleting</h2>
+  <p>Signing out starts a fresh anonymous player in that browser; signing in again brings yours back.
+    Clearing the site's data in your browser has the same effect for an anonymous player.</p>
+  <p>To have your player deleted (name, games, rating and any linked account id), send a request with the
+    Feedback button in the game and include your leaderboard name.</p>
+
+  <p class="muted"><a href="/">Back to the game</a></p>
+</main>
+</body>
+</html>

@@ -4,6 +4,7 @@ import {
   CLASSIC_RULES, type Difficulty, PIECE_TYPES, getStatus, inCheck, legalMoves, makeMove, newGame, other,
 } from '@brainrot/engine';
 import { Board, useMemeFx } from './Board';
+import { AccountCard } from './Account';
 import { DailyCard, DailyGame } from './Daily';
 import { COLOR_NAME, GLYPH, NAME, PRESETS, decodeRules, encodeRules, randomRules, sameRules } from './meta';
 import { useCopy } from './util';
@@ -164,6 +165,7 @@ function Setup(props: {
       <div className="home-grid">
       <div className="home-left">
         <DailyCard onPlay={props.onDaily} />
+        {!ON_CRAZYGAMES && <AccountCard />}
         {props.saved && <ResumeCard saved={props.saved} onResume={props.onResume} />}
         <div className="preview">
           <Board state={preview} status={getStatus(preview)} selected={null} targets={[]} onSquare={() => {}} caption={null} shake={0} />
@@ -234,7 +236,10 @@ function Setup(props: {
       </div>
       <p className="fine privacy">
         Games are counted anonymously (rules, moves, result) so we can see how the game is played.
-        No names, no emails.
+        {ON_CRAZYGAMES
+          ? ' No names, no emails. '
+          : ' Your name is only what you choose for the leaderboards. Signing in is optional and keeps only an account id from Google or Lichess: no email, no picture. '}
+        <a href="privacy.html">Privacy</a>
       </p>
       </div>
       </div>

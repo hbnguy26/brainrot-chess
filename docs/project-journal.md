@@ -88,6 +88,7 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-30 | All-time Daily rating (owner's idea; Claude chose the method): Glicko-1, the way chess sites rate puzzles. Each day's challenge has its own rating, so a win on a day most players lose counts for more; the board sorts by rating minus twice its uncertainty. Stored as 4 columns per player and 2 per day, no history table; `npm run ratings:rebuild` recomputes everything from Daily entries. 10 new tests (86 in all), checked in a browser against a local database, then deployed (additive migration, API, web) and backfilled from existing Daily games: 2 players rated |
 | 2026-12-30 | All-time top 5 on the home screen for every visitor, not only after a finished Daily (owner: newcomers should see the number to beat). Shows the visitor's own rank when they have one |
 | 2026-12-30 | Today / All-time tabs on the home screen (owner's request), so a visitor can see today's board without finishing the challenge. Opens on Today once someone has finished, else on All-time |
+| 2026-12-30 | Names, earned badges and optional sign-in with Google or Lichess (owner's request; Claude designed it). Leaderboard names with server-side rules (length, characters, slurs in English and Vietnamese, reserved and look-alike names, unique ignoring case); badges for a streak, yesterday's best win and a Lichess account, worked out on read; sign-in stores only the provider's account id. A privacy page. 115 unit and integration tests, plus a 19-check browser run against fake Google and Lichess; Lichess's real endpoints accept the request shape. Deployed (additive migration, API, web); on the live site the Lichess button reaches lichess.org's login with PKCE and our return address. Google waits for the owner's OAuth client id. `npm run stats` now also prints database size against the 1 GB Free plan (8.2 MB, 0.8%) |
 
 ## 4. Architecture
 
@@ -190,6 +191,19 @@ Browser ──/api──► Vercel (static + rewrite) ──► Neon Function (H
   players, returning players, active players, games by mode and humans vs AI Level 1 with a 95% interval, and
   leaves out the owner's and test browsers. A "player" is a browser (anonymous id), which is what the numbers
   should be called.
+- **Sign-in keeps only an account id; no auth service, no sessions table** (owner: "save database space";
+  Claude chose the design). The player is still the random id in the browser, and signing in only ties it to
+  Google's account id or a Lichess user id, so the same player comes back on another device. A full auth
+  system would store emails, sessions and tokens (roughly 1–2 KB a user); this stores about 30 bytes, in
+  partial unique indexes that cost nothing for anonymous players. The server verifies everything itself:
+  Google ID tokens against Google's keys, issuer, audience and expiry; Lichess codes by swapping them for a
+  token (PKCE, no scopes), reading the id, and revoking the token at once. Google and Lichess were picked by
+  the owner: Lichess needs no app registration and fits chess players; Facebook needs a Meta app plus a
+  data-deletion flow, and Chess.com OAuth needs an application and approval, so both wait. Names do not
+  require sign-in, so a new player can get on the board at once.
+- **Badges are earned, never chosen, and never stored** (owner's choice). A streak of 3+ days, a crown for
+  yesterday's best winning score, and a mark for a Lichess account are worked out from existing rows when a
+  board is read (three queries per board, not per row).
 - **An all-time Daily rating with Glicko-1, not a points total or a win count** (owner asked for a fair,
   skill-based ranking that stays small in the database; Claude chose the method). A points total rewards
   playing every day more than playing well, and win counts ignore that some rulesets are much harder than
@@ -359,6 +373,9 @@ K3; the probe saved building a feature the model already has.
 | Background jobs and npm | Flags were swallowed by npm | Script wrappers forward arguments with `--` |
 | Grey band in preview videos | Playwright's recording in headless Chrome showed an 88 px grey band at the bottom of every frame, at any size | Recorded 88 px taller than needed and cropped the band off with ffmpeg, then scaled to 1080p |
 | Chaos caption never went away | The "rules re-rolled" caption used the same style as the game-over caption, which is made to stay; with reduced motion on, every caption stayed | A separate `stay` flag for game-over captions only; under reduced motion captions fade without moving |
+| Badges drawn as tiny circles | Name badges reused the class name `badge`, which the board already uses for the small mark on a piece (absolutely positioned, 20 px circle), so "✓ Lichess" shrank into the corner of the row. Found by checking the element's size in the browser test, not by eye | Renamed to `name-badge`; the browser test now checks the badge's box sits next to the name |
+| Lichess sign-in error not shown | In development React mounts components twice; the first run read and cleared the pending sign-in, then its result was thrown away, so a forged return showed no message (it was still refused) | The return trip is handled once per page load (a shared promise), whatever mounts |
+| "0 played today" next to two finished games | Today's numbers are cached for 5 minutes; computed before anyone played, they stayed at 0 while the board below already listed players | Starting or finishing a ranked Daily clears that day's cached numbers, so the next read recomputes them (test added; the old test asserted the stale behaviour and was rewritten) |
 
 ## 8. Interview stories (STAR)
 
@@ -421,6 +438,13 @@ match would be caught about 95% of the time.
 - Few real users yet: one player in the database (the owner) and 4 visitors from LinkedIn on 2026-12-29.
   Visitor counting started on 2026-12-29; games against the bot were not recorded before game reports
   (2026-12-29). A "player" in `npm run stats` is a browser, so one person on two devices counts twice.
+- Name rules are a short word list, not moderation: some harmless words are blocked because accents are
+  folded away (các and cặc fold to the same letters), and new slurs will get through. Anyone can create a
+  player and claim a free name; there is no limit on name changes.
+- Sign-in has been tested against fake Google and Lichess servers and the real Lichess endpoints' request
+  shape, not yet with a real Google or Lichess account. Google needs an OAuth client id from the owner.
+  Signing in on a second device switches to the account's player; anonymous games played in that browser
+  before stay with its old id. Not offered in the CrazyGames build.
 - The all-time rating is only as good as the number of players per day: with a handful of players a day's own
   rating moves a lot, and early players of a day face a less certain opponent. The board query scans every
   rated player on each request (fine for thousands; needs a cached table beyond that). The speed bonus

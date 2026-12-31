@@ -7,6 +7,8 @@ import { ApiError, api, getPlayerId } from './api';
 import { Board, useMemeFx } from './Board';
 import { GLYPH, NAME, cursedPairs, cursedSummary } from './meta';
 import { useCopy } from './util';
+import { NameForm, PlayerName } from './Account';
+import type { AccountDTO } from '@brainrot/contracts';
 import { ON_CRAZYGAMES } from './target';
 
 const BOT_THINK_MS = 450;
@@ -106,7 +108,7 @@ function TodayTop({ lb }: { lb: LeaderboardDTO }) {
           {top.map((r, i) => (
             <tr key={i}>
               <td>{r.rank}</td>
-              <td>{r.name}</td>
+              <td><PlayerName name={r.name} badges={r.badges} /></td>
               <td className="num">{r.result === 'white' ? 'Won in' : r.result === 'draw' ? 'Draw,' : 'Lost,'} {Math.ceil(r.plies / 2)}</td>
             </tr>
           ))}
@@ -134,14 +136,14 @@ function TopPlayers({ ratings, finished }: { ratings: RatingsDTO; finished: bool
             {top.map((r, i) => (
               <tr key={i} className={inTop && r.rank === mine!.rank && r.name === mine!.name ? 'me' : ''}>
                 <td>{r.rank}</td>
-                <td>{r.name}</td>
+                <td><PlayerName name={r.name} badges={r.badges} /></td>
                 <td className="num">{ratingText(r)}</td>
               </tr>
             ))}
             {mine && !inTop && (
               <tr className="me">
                 <td>{mine.rank}</td>
-                <td>{mine.name} (you)</td>
+                <td><PlayerName name={mine.name} badges={mine.badges} you /></td>
                 <td className="num">{ratingText(mine)}</td>
               </tr>
             )}
@@ -345,13 +347,18 @@ function DailyResult({ challenge, change }: { challenge: DailyChallengeDTO; chan
   const [lb, setLb] = useState<LeaderboardDTO | null>(null);
   const [ratings, setRatings] = useState<RatingsDTO | null>(null);
   const [tab, setTab] = useState<'today' | 'all'>('today');
+  const [account, setAccount] = useState<AccountDTO | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const { copied, copy } = useCopy();
 
   useEffect(() => {
     api.me(getPlayerId()).then(setMe).catch(() => {});
     api.leaderboard(challenge.day).then(setLb).catch(() => {});
     api.ratings(getPlayerId()).then(setRatings).catch(() => {});
-  }, [challenge.day]);
+  }, [challenge.day, refresh]);
+  useEffect(() => {
+    if (!ON_CRAZYGAMES) api.account(getPlayerId()).then(setAccount).catch(() => {});
+  }, []);
 
   if (!me?.finished) return null;
   const rules = decodeRules(challenge.rules)!;
@@ -382,6 +389,13 @@ function DailyResult({ challenge, change }: { challenge: DailyChallengeDTO; chan
           {' '}· #{ratings.me.rank} of {ratings.total}
         </div>
       )}
+      {account && !account.name && (
+        <div className="name-prompt">
+          <div className="name-prompt-title">Put your name on the board</div>
+          <p className="fine">You're shown as {account.shownAs} for now.</p>
+          <NameForm label="Save name" onSaved={(a) => { setAccount(a); setRefresh((n) => n + 1); }} />
+        </div>
+      )}
       <button className="start small" onClick={() => copy(shareText)}>{copied ? 'Copied' : 'Copy result'}</button>
       <div className="lb-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'on' : ''} onClick={() => setTab('today')}>Today</button>
@@ -394,7 +408,7 @@ function DailyResult({ challenge, change }: { challenge: DailyChallengeDTO; chan
               {ratings.top.map((r, i) => (
                 <tr key={i} className={ratings.me && r.rank === ratings.me.rank && r.name === ratings.me.name ? 'me' : ''}>
                   <td>{r.rank}</td>
-                  <td>{r.name}</td>
+                  <td><PlayerName name={r.name} badges={r.badges} /></td>
                   <td className="num">{ratingText(r)}</td>
                   <td className="num muted">{r.days} {r.days === 1 ? 'day' : 'days'}</td>
                 </tr>
@@ -415,7 +429,7 @@ function DailyResult({ challenge, change }: { challenge: DailyChallengeDTO; chan
               {lb.top.map((r, i) => (
                 <tr key={i}>
                   <td>{r.rank}</td>
-                  <td>{r.name}</td>
+                  <td><PlayerName name={r.name} badges={r.badges} /></td>
                   <td className="num">{r.result === 'white' ? 'Won in' : r.result === 'draw' ? 'Draw,' : 'Lost,'} {Math.ceil(r.plies / 2)}</td>
                 </tr>
               ))}

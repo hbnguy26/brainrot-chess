@@ -1,6 +1,7 @@
 // HTTP adapter: validates input with the shared contracts and maps domain errors to status codes.
 import {
-  API_VERSION, DailyMoveRequest, type ErrorDTO, FeedbackRequest, GameReportRequest, PlayerQuery, ResetDailyRequest, StartDailyRequest, dayString,
+  API_VERSION, type AuthConfigDTO, DailyMoveRequest, type ErrorDTO, FeedbackRequest, GameReportRequest, GoogleSignInRequest,
+  LichessSignInRequest, PlayerQuery, ResetDailyRequest, SetNameRequest, StartDailyRequest, dayString,
 } from '@brainrot/contracts';
 import { zValidator } from '@hono/zod-validator';
 import { type Context, Hono } from 'hono';
@@ -9,6 +10,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import { originMatcher } from './cors';
+import type { AccountsService } from './accounts';
 import type { DailyService } from './daily-service';
 import { DomainError, HTTP_STATUS } from './errors';
 import type { FeedbackService } from './feedback';
@@ -20,7 +22,10 @@ const badRequest = (result: { success: boolean; error?: unknown }, c: Context) =
   return c.json<ErrorDTO>({ error: 'bad_request', message }, 400);
 };
 
-export function createApp(daily: DailyService, opts: { corsOrigins?: readonly string[]; feedback?: FeedbackService; playedGames?: PlayedGamesService } = {}) {
+export function createApp(daily: DailyService, opts: {
+  corsOrigins?: readonly string[]; feedback?: FeedbackService; playedGames?: PlayedGamesService;
+  accounts?: AccountsService; auth?: AuthConfigDTO;
+} = {}) {
   const app = new Hono();
   if (opts.corsOrigins?.length) app.use('/api/*', cors({ origin: originMatcher(opts.corsOrigins) }));
 
@@ -66,6 +71,27 @@ export function createApp(daily: DailyService, opts: { corsOrigins?: readonly st
   app.get('/api/ratings', zValidator('query', PlayerQuery.partial(), badRequest), async (c) =>
     c.json(await daily.ratings(c.req.valid('query').playerId)),
   );
+
+  const accounts = opts.accounts;
+  if (accounts) {
+    // Which sign-in buttons to show. The Google client id is public by design (it is in every login page).
+    app.get('/api/auth/config', (c) => c.json<AuthConfigDTO>(opts.auth ?? { googleClientId: null, lichess: false }));
+    app.get('/api/players/me', zValidator('query', PlayerQuery, badRequest), async (c) =>
+      c.json(await accounts.account(c.req.valid('query').playerId)),
+    );
+    app.post('/api/players/name', zValidator('json', SetNameRequest, badRequest), async (c) => {
+      const { playerId, name } = c.req.valid('json');
+      return c.json(await accounts.setName(playerId, name));
+    });
+    app.post('/api/auth/google', zValidator('json', GoogleSignInRequest, badRequest), async (c) => {
+      const { playerId, credential } = c.req.valid('json');
+      return c.json(await accounts.signInGoogle(playerId, credential));
+    });
+    app.post('/api/auth/lichess', zValidator('json', LichessSignInRequest, badRequest), async (c) => {
+      const { playerId, ...code } = c.req.valid('json');
+      return c.json(await accounts.signInLichess(playerId, code));
+    });
+  }
 
   const feedback = opts.feedback;
   if (feedback) {

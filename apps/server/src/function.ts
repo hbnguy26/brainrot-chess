@@ -5,11 +5,13 @@ import { attachDatabasePool } from '@neon/functions';
 import { parseTrigger } from '@neon/functions/hono';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import { createAccountsService } from './accounts';
 import { createApp } from './app';
 import { loadConfig } from './config';
 import { createDailyService } from './daily-service';
 import { createFeedbackService } from './feedback';
 import { createPlayedGamesService } from './played-games';
+import { googleVerifier, lichessVerifier } from './identity';
 import { runDailyJob } from './jobs/run-daily';
 
 const config = loadConfig();
@@ -22,7 +24,15 @@ const db = drizzle(pool, { schema });
 const daily = createDailyService({ db, config: config.daily });
 const feedback = createFeedbackService({ db, config: config.feedback });
 const playedGames = createPlayedGamesService({ db });
-const app = createApp(daily, { corsOrigins: config.corsOrigins, feedback, playedGames });
+const accounts = createAccountsService({
+  db,
+  identity: {
+    google: config.googleClientId ? googleVerifier(config.googleClientId) : undefined,
+    lichess: lichessVerifier(config.siteOrigins),
+  },
+});
+const auth = { googleClientId: config.googleClientId ?? null, lichess: true };
+const app = createApp(daily, { corsOrigins: config.corsOrigins, feedback, playedGames, accounts, auth });
 
 // Nightly schedule (Function Trigger in neon.ts). parseTrigger rejects anything that is not a
 // real Neon delivery: the platform strips client-sent x-neon-* headers.

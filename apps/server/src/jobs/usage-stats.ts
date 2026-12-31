@@ -65,6 +65,14 @@ try {
   const pct = (a: number, b: number) => (b ? ` (${Math.round((100 * a) / b)}%)` : '');
   console.log('Brainrot Chess usage');
   console.log('====================');
+  // Storage against Neon's Free plan (1 GB per project). The whole database, including Postgres's own
+  // catalog (about 8 MB even when empty), because that is what the limit counts.
+  const [size] = await rows<{ bytes: string }>(sql`select pg_database_size(current_database())::text as bytes`);
+  const bytes = Number(size.bytes);
+  const FREE_PLAN_BYTES = 1024 ** 3;
+  const mb = (b: number) => `${(b / 1024 ** 2).toFixed(1)} MB`;
+  const used = (100 * bytes) / FREE_PLAN_BYTES;
+  console.log(`Database              ${mb(bytes)} of 1 GB (${used < 0.1 ? '<0.1' : used.toFixed(1)}%, Neon Free plan)${used >= 70 ? '  ⚠ time to clean up old moves or upgrade' : ''}\n`);
   if (!t.games) {
     console.log(`No games yet${t.excluded ? ` (${t.excluded} browser(s) excluded)` : ''}.`);
   } else {

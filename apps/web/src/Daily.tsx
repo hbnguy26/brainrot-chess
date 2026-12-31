@@ -33,12 +33,16 @@ export function RuleChips({ rules }: { rules: Parameters<typeof cursedPairs>[0] 
 export function DailyCard({ onPlay }: { onPlay: () => void }) {
   const [me, setMe] = useState<MyDailyDTO | null>(null);
   const [ratings, setRatings] = useState<RatingsDTO | null>(null);
+  const [today, setToday] = useState<LeaderboardDTO | null>(null);
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);
   useEffect(() => {
     setFailed(false);
-    api.me(getPlayerId()).then(setMe).catch(() => setFailed(true));
-    api.ratings(getPlayerId()).then(setRatings).catch(() => {}); // the board is a bonus: no error if it fails
+    api.me(getPlayerId()).then((m) => {
+      setMe(m);
+      api.leaderboard(m.challenge.day).then(setToday).catch(() => {}); // the boards are a bonus: no error if they fail
+    }).catch(() => setFailed(true));
+    api.ratings(getPlayerId()).then(setRatings).catch(() => {});
   }, [tries]);
   if (!me) {
     return (
@@ -67,19 +71,61 @@ export function DailyCard({ onPlay }: { onPlay: () => void }) {
         {me.streak > 0 && <> · {me.streak}-day streak</>}
       </div>
       <button className="start small" onClick={onPlay}>{label}</button>
-      {ratings && <TopPlayers ratings={ratings} finished={!!me.finished} />}
+      {(ratings || today) && <Boards ratings={ratings} today={today} finished={!!me.finished} />}
     </section>
   );
 }
 
-/** All-time top 5 on the home screen, for everyone: seeing the number to beat is the reason to play. */
+/**
+ * Today's board and the all-time top 5 on the home screen, for everyone: seeing the number to beat is the
+ * reason to play. Opens on Today when someone has finished today's challenge, else on All-time.
+ */
+function Boards({ ratings, today, finished }: { ratings: RatingsDTO | null; today: LeaderboardDTO | null; finished: boolean }) {
+  const [picked, setPicked] = useState<'today' | 'all' | null>(null);
+  const tab = picked ?? (today && today.top.length > 0 ? 'today' : 'all');
+  return (
+    <div className="top-players">
+      <div className="lb-tabs" role="tablist" aria-label="Leaderboards">
+        <button role="tab" aria-selected={tab === 'today'} className={tab === 'today' ? 'on' : ''} onClick={() => setPicked('today')}>Today</button>
+        <button role="tab" aria-selected={tab === 'all'} className={tab === 'all' ? 'on' : ''} onClick={() => setPicked('all')}>All-time</button>
+      </div>
+      {tab === 'today'
+        ? today ? <TodayTop lb={today} /> : <p className="fine loading-dots">Loading</p>
+        : ratings ? <TopPlayers ratings={ratings} finished={finished} /> : <p className="fine loading-dots">Loading</p>}
+    </div>
+  );
+}
+
+function TodayTop({ lb }: { lb: LeaderboardDTO }) {
+  const top = lb.top.slice(0, 5);
+  if (top.length === 0) return <p className="fine">Nobody has finished today's challenge yet. Be the first.</p>;
+  return (
+    <>
+      <table className="lb compact">
+        <tbody>
+          {top.map((r, i) => (
+            <tr key={i}>
+              <td>{r.rank}</td>
+              <td>{r.name}</td>
+              <td className="num">{r.result === 'white' ? 'Won in' : r.result === 'draw' ? 'Draw,' : 'Lost,'} {Math.ceil(r.plies / 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="fine">
+        {lb.stats.games} played today, {lb.stats.wins} beat the bot. Fastest wins first, then draws, then the longest losses.
+      </p>
+    </>
+  );
+}
+
+/** The all-time top 5, with the visitor's own row when they are outside it. */
 function TopPlayers({ ratings, finished }: { ratings: RatingsDTO; finished: boolean }) {
   const top = ratings.top.slice(0, 5);
   const mine = ratings.me;
   const inTop = !!mine && top.some((r) => r.rank === mine.rank && r.name === mine.name);
   return (
-    <div className="top-players">
-      <div className="top-title">All-time top players</div>
+    <>
       {top.length === 0 ? (
         <p className="fine">No ratings yet. Finish today's challenge to be the first on the board.</p>
       ) : (
@@ -111,7 +157,7 @@ function TopPlayers({ ratings, finished }: { ratings: RatingsDTO; finished: bool
               : `${ratings.total} rated ${ratings.total === 1 ? 'player' : 'players'}. Your first game each day is rated: play to get on the board.`}
         </p>
       )}
-    </div>
+    </>
   );
 }
 

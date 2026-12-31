@@ -87,6 +87,7 @@ calls. Being able to explain every decision below is what makes it your project.
 | 2026-12-30 | First players recorded by `npm run stats`: 3 unique browsers in the first day (2 Daily Challenge games, 1 two-player game, all between 00:53 and 03:16 New York time), owner and test browsers excluded. Too few to say anything about retention |
 | 2026-12-30 | All-time Daily rating (owner's idea; Claude chose the method): Glicko-1, the way chess sites rate puzzles. Each day's challenge has its own rating, so a win on a day most players lose counts for more; the board sorts by rating minus twice its uncertainty. Stored as 4 columns per player and 2 per day, no history table; `npm run ratings:rebuild` recomputes everything from Daily entries. 10 new tests (86 in all), checked in a browser against a local database, then deployed (additive migration, API, web) and backfilled from existing Daily games: 2 players rated |
 | 2026-12-30 | All-time top 5 on the home screen for every visitor, not only after a finished Daily (owner: newcomers should see the number to beat). Shows the visitor's own rank when they have one |
+| 2026-12-30 | Today / All-time tabs on the home screen (owner's request), so a visitor can see today's board without finishing the challenge. Opens on Today once someone has finished, else on All-time |
 
 ## 4. Architecture
 
